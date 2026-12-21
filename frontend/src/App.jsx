@@ -31,6 +31,11 @@ import {
   Users,
   RefreshCw,
   StopCircle,
+  BarChart3,
+  ArrowUpDown,
+  Copy,
+  CheckSquare,
+  X,
   Stethoscope,
   Scale,
   Scissors,
@@ -55,6 +60,7 @@ import LeadDrawer from './components/LeadDrawer'
 import SettingsView from './components/SettingsView'
 import RadarPulse from './components/RadarPulse'
 import CrmView from './components/CrmView'
+import AnalyticsPanel from './components/AnalyticsPanel'
 
 const DEFAULT_SOURCES = [
   'ai_search',
@@ -120,6 +126,18 @@ export default function App() {
   const [sourceFilter, setSourceFilter] = useState('all')
   const [crmCount, setCrmCount] = useState(0)
   const [crmRefresh, setCrmRefresh] = useState(0)
+
+  // Phase 4 UI/UX state: Analytics, Sorting, Bulk Actions, Toasts
+  const [showAnalytics, setShowAnalytics] = useState(true)
+  const [sortBy, setSortBy] = useState('hot_score') // hot_score | score | name | sources | mobile
+  const [sortDir, setSortDir] = useState('desc')
+  const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [toast, setToast] = useState(null) // { msg, type: 'success' | 'error' }
+
+  const showToast = (msg, type = 'success') => {
+    setToast({ msg, type })
+    setTimeout(() => setToast(null), 2600)
+  }
 
   const esRef = useRef(null)
 
@@ -219,6 +237,97 @@ export default function App() {
     apiGet('/crm/leads?status=all')
       .then((d) => setCrmCount(d?.counts?.total || 0))
       .catch(() => {})
+    showToast('وضعیت و یادداشت ذخیره شد.')
+  }
+
+  const toggleSort = (col) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))
+    } else {
+      setSortBy(col)
+      setSortDir(col === 'name' ? 'asc' : 'desc')
+    }
+  }
+
+  const toggleSelectOne = (id, e) => {
+    e.stopPropagation()
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleSelectAll = () => {
+    const visibleIds = filteredLeads.map((l) => l.id)
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
+    setSelectedIds(allSelected ? new Set() : new Set(visibleIds))
+  }
+
+  const handleBulkStatus = async (status) => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    try {
+      await apiPost('/leads/bulk-status', { lead_ids: ids, lead_status: status })
+      setLeads((prev) =>
+        prev.map((l) => (selectedIds.has(l.id) ? { ...l, lead_status: status } : l))
+      )
+      setSelectedIds(new Set())
+      setCrmRefresh((x) => x + 1)
+      apiGet('/crm/leads?status=all')
+        .then((d) => setCrmCount(d?.counts?.total || 0))
+        .catch(() => {})
+      showToast(`وضعیت ${formatFaNum(ids.length)} لید به‌روزرسانی شد.`)
+    } catch {
+      showToast('خطا در تغییر وضعیت گروهی.', 'error')
+    }
+  }
+
+  const handleCopySelectedMobiles = () => {
+    const mobiles = []
+    leads.forEach((l) => {
+      if (selectedIds.has(l.id) && l.mobiles?.length) {
+        l.mobiles.forEach((m) => mobiles.push(m))
+      }
+    })
+    const uniq = Array.from(new Set(mobiles))
+    if (uniq.length === 0) {
+      showToast('هیچ شماره موبایلی در موارد انتخاب‌شده نیست.', 'error')
+      return
+    }
+    navigator.clipboard.writeText(uniq.join('\n'))
+    showToast(`${formatFaNum(uniq.length)} شماره موبایل کپی شد (آماده پیامک).`)
+  }
+
+  const handleExportSelectedCsv = () => {
+    const chosen = leads.filter((l) => selectedIds.has(l.id))
+    if (chosen.length === 0) return
+    const header = ['name', 'score', 'status', 'mobiles', 'landlines', 'address', 'website', 'instagram']
+    const rows = chosen.map((l) =>
+      [
+        l.name,
+        l.score,
+        l.lead_status,
+        (l.mobiles || []).join('|'),
+        (l.landlines || []).join('|'),
+        l.address || '',
+        l.website || '',
+        l.instagram || '',
+      ]
+        .map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`)
+        .join(',')
+    )
+    const blob = new Blob(['\ufeff' + [header.join(','), ...rows].join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `radar-lead-selected-${chosen.length}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    showToast(`فایل CSV برای ${formatFaNum(chosen.length)} لید دانلود شد.`)
   }
 
   const handleRescan = async (jobId) => {
@@ -266,14 +375,27 @@ export default function App() {
       }
       return true
     })
-    // Float Hot Prospects to top, then sort by score desc
+    const dir = sortDir === 'asc' ? 1 : -1
     return [...list].sort((a, b) => {
+      if (sortBy === 'name') {
+        return a.name.localeCompare(b.name, 'fa') * dir
+      }
+      if (sortBy === 'score') {
+        return (Number(a.score || 0) - Number(b.score || 0)) * dir
+      }
+      if (sortBy === 'sources') {
+        return ((a.sources?.length || 0) - (b.sources?.length || 0)) * dir
+      }
+      if (sortBy === 'mobile') {
+        return ((a.mobiles?.length || 0) - (b.mobiles?.length || 0)) * dir
+      }
+      // Default: float Hot Leads to top, then score desc
       const ha = isHotProspect(a) ? 1 : 0
       const hb = isHotProspect(b) ? 1 : 0
       if (hb !== ha) return hb - ha
       return Number(b.score || 0) - Number(a.score || 0)
     })
-  }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, filterText])
+  }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, filterText, sortBy, sortDir])
 
   const stats = useMemo(() => {
     const withMobile = leads.filter((l) => l.mobiles?.length > 0).length
@@ -773,25 +895,38 @@ export default function App() {
               </section>
             )}
 
-            {/* KPI Summary */}
+            {/* KPI Summary + Collapsible Mini Analytics */}
             {leads.length > 0 && (
-              <section className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {[
-                  { label: 'کل لیدهای یکتا', value: leads.length, color: 'text-slate-900 dark:text-white' },
-                  { label: 'دارای شماره موبایل', value: stats.withMobile, color: 'text-emerald-400' },
-                  { label: '🔥 لیدهای داغ (آماده تماس)', value: stats.hotCount, color: 'text-amber-400' },
-                  { label: 'بدون وب‌سایت', value: stats.withoutSite, color: 'text-indigo-400' },
-                ].map((k) => (
-                  <div
-                    key={k.label}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card p-5"
-                  >
-                    <div className="text-xs text-slate-400">{k.label}</div>
-                    <div className={`text-3xl font-extrabold mt-1.5 ${k.color}`}>
-                      {formatFaNum(k.value)}
+              <section className="space-y-3">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {[
+                    { label: 'کل لیدهای یکتا', value: leads.length, color: 'text-slate-900 dark:text-white' },
+                    { label: 'دارای شماره موبایل', value: stats.withMobile, color: 'text-emerald-400' },
+                    { label: '🔥 لیدهای داغ (آماده تماس)', value: stats.hotCount, color: 'text-amber-400' },
+                    { label: 'بدون وب‌سایت', value: stats.withoutSite, color: 'text-indigo-400' },
+                  ].map((k) => (
+                    <div
+                      key={k.label}
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card p-5"
+                    >
+                      <div className="text-xs text-slate-400">{k.label}</div>
+                      <div className={`text-3xl font-extrabold mt-1.5 ${k.color}`}>
+                        {formatFaNum(k.value)}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowAnalytics((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs text-indigo-400 hover:underline font-bold"
+                  >
+                    <BarChart3 className="w-3.5 h-3.5" />
+                    {showAnalytics ? 'مخفی کردن نمودارهای تحلیلی' : 'نمایش نمودارهای تحلیلی'}
+                  </button>
+                </div>
+                {showAnalytics && <AnalyticsPanel leads={leads} />}
               </section>
             )}
 
@@ -964,12 +1099,28 @@ export default function App() {
                     <table className="w-full text-right text-sm">
                       <thead className="bg-slate-50/80 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                         <tr>
-                          <th className="py-3.5 px-4 font-bold">کسب‌وکار</th>
-                          <th className="py-3.5 px-3 font-bold text-center">امتیاز</th>
-                          <th className="py-3.5 px-3 font-bold">تماس</th>
+                          <th className="py-3.5 px-3 w-10">
+                            <input
+                              type="checkbox"
+                              checked={filteredLeads.length > 0 && filteredLeads.every((l) => selectedIds.has(l.id))}
+                              onChange={toggleSelectAll}
+                              className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+                            />
+                          </th>
+                          <th onClick={() => toggleSort('name')} className="py-3.5 px-4 font-bold cursor-pointer select-none hover:text-indigo-400">
+                            <span className="inline-flex items-center gap-1">کسب‌وکار <ArrowUpDown className="w-3 h-3" /></span>
+                          </th>
+                          <th onClick={() => toggleSort('score')} className="py-3.5 px-3 font-bold text-center cursor-pointer select-none hover:text-indigo-400">
+                            <span className="inline-flex items-center gap-1">امتیاز <ArrowUpDown className="w-3 h-3" /></span>
+                          </th>
+                          <th onClick={() => toggleSort('mobile')} className="py-3.5 px-3 font-bold cursor-pointer select-none hover:text-indigo-400">
+                            <span className="inline-flex items-center gap-1">تماس <ArrowUpDown className="w-3 h-3" /></span>
+                          </th>
                           <th className="py-3.5 px-3 font-bold">آدرس</th>
                           <th className="py-3.5 px-3 font-bold">آنلاین</th>
-                          <th className="py-3.5 px-3 font-bold">منابع</th>
+                          <th onClick={() => toggleSort('sources')} className="py-3.5 px-3 font-bold cursor-pointer select-none hover:text-indigo-400">
+                            <span className="inline-flex items-center gap-1">منابع <ArrowUpDown className="w-3 h-3" /></span>
+                          </th>
                           <th className="py-3.5 px-3 font-bold">وضعیت</th>
                         </tr>
                       </thead>
@@ -978,8 +1129,18 @@ export default function App() {
                           <tr
                             key={lead.id}
                             onClick={() => setSelectedLead(lead)}
-                            className="hover:bg-indigo-500/5 cursor-pointer transition"
+                            className={`hover:bg-indigo-500/5 cursor-pointer transition ${
+                              selectedIds.has(lead.id) ? 'bg-indigo-500/10' : ''
+                            }`}
                           >
+                            <td className="py-3.5 px-3" onClick={(e) => toggleSelectOne(lead.id, e)}>
+                              <input
+                                type="checkbox"
+                                checked={selectedIds.has(lead.id)}
+                                onChange={() => {}}
+                                className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
+                              />
+                            </td>
                             <td className="py-3.5 px-4 max-w-[260px]">
                               <div className="font-bold text-slate-900 dark:text-white truncate">
                                 {lead.name}
@@ -1110,6 +1271,64 @@ export default function App() {
         onClose={() => setSelectedLead(null)}
         onSave={handleSaveLead}
       />
+
+      {/* Floating Bulk Action Bar */}
+      {selectedIds.size > 0 && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 rounded-2xl border border-indigo-500/40 bg-slate-900/95 text-slate-100 glass-card shadow-2xl px-4 py-3 flex flex-wrap items-center gap-2.5 max-w-[95vw]">
+          <span className="text-xs font-bold text-indigo-300 inline-flex items-center gap-1.5 pl-2 border-l border-slate-700">
+            <CheckSquare className="w-4 h-4" />
+            {formatFaNum(selectedIds.size)} انتخاب‌شده
+          </span>
+          <button
+            onClick={handleCopySelectedMobiles}
+            className="text-xs px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold inline-flex items-center gap-1"
+          >
+            <Copy className="w-3.5 h-3.5" /> کپی موبایل‌ها
+          </button>
+          <button
+            onClick={handleExportSelectedCsv}
+            className="text-xs px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold inline-flex items-center gap-1"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV انتخاب‌شده
+          </button>
+          <select
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) {
+                handleBulkStatus(e.target.value)
+                e.target.value = ''
+              }
+            }}
+            className="text-xs px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100"
+          >
+            <option value="">تغییر وضعیت دسته‌ای...</option>
+            {Object.entries(LEAD_STATUS_META).map(([k, v]) => (
+              <option key={k} value={k}>{v.label}</option>
+            ))}
+          </select>
+          <button
+            onClick={() => setSelectedIds(new Set())}
+            className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"
+            title="لغو انتخاب"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Sleek Toast Notification */}
+      {toast && (
+        <div
+          className={`fixed bottom-5 left-5 z-50 px-4 py-2.5 rounded-xl border text-xs font-bold shadow-2xl glass-card flex items-center gap-2 transition ${
+            toast.type === 'error'
+              ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+              : 'bg-emerald-950/90 border-emerald-500/40 text-emerald-200'
+          }`}
+        >
+          {toast.type === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle2 className="w-4 h-4" />}
+          {toast.msg}
+        </div>
+      )}
     </div>
   )
 }

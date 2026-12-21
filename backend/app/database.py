@@ -865,6 +865,27 @@ def update_lead(lead_id: str, lead_status: str | None = None, notes: str | None 
     return _row_to_lead(row) if row else None
 
 
+def bulk_update_lead_status(lead_ids: list[str], lead_status: str) -> int:
+    if not lead_ids or lead_status not in ALLOWED_LEAD_STATUSES:
+        return 0
+    now = _utc_now()
+    clean_ids = [str(i) for i in lead_ids[:500] if i]
+    if not clean_ids:
+        return 0
+    placeholders = ",".join("?" for _ in clean_ids)
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute(
+                f"UPDATE leads SET lead_status = ?, updated_at = ? WHERE id IN ({placeholders})",
+                [lead_status, now, *clean_ids],
+            )
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
+
+
 def list_custom_vertical_sources() -> list[dict[str, Any]]:
     with _lock:
         conn = get_conn()

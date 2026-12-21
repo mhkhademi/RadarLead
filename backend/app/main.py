@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from .ai_helper import generate_outreach_message
 from .database import (
     add_custom_vertical_source,
+    bulk_update_lead_status,
     clear_search_cache,
     create_db_backup_bytes,
     create_job,
@@ -78,6 +79,11 @@ class CreateJobRequest(BaseModel):
 class UpdateLeadRequest(BaseModel):
     lead_status: str | None = None
     notes: str | None = None
+
+
+class BulkUpdateLeadsRequest(BaseModel):
+    lead_ids: list[str] = Field(..., min_length=1, max_length=500)
+    lead_status: str
 
 
 class OutreachRequest(BaseModel):
@@ -253,6 +259,12 @@ def api_update_lead(lead_id: str, req: UpdateLeadRequest) -> dict[str, Any]:
     if not updated:
         raise HTTPException(status_code=404, detail="Lead not found")
     return updated
+
+
+@app.post("/api/leads/bulk-status")
+def api_bulk_update_leads(req: BulkUpdateLeadsRequest) -> dict[str, Any]:
+    count = bulk_update_lead_status(req.lead_ids, req.lead_status)
+    return {"updated": count, "lead_status": req.lead_status}
 
 
 @app.post("/api/leads/{lead_id}/outreach")
