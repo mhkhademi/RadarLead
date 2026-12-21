@@ -74,7 +74,7 @@ export default function RadarPulse({ active = false, count = 0 }) {
       {/* Center metric */}
       <div className="absolute bottom-2 inset-x-0 flex justify-center">
         <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
-          {active ? 'در حال اسکن زنده...' : count > 0 ? `${count.toLocaleString('fa-IR')} لید کشف‌شده` : '۶ منبع آماده اسکن'}
+          {active ? 'در حال اسکن زنده...' : count > 0 ? `${count.toLocaleString('fa-IR')} لید کشف‌شده` : '۸ منبع آماده اسکن'}
         </span>
       </div>
     </div>

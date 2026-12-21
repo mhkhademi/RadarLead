@@ -65,6 +65,9 @@ import RadarPulse from './components/RadarPulse'
 import CrmView from './components/CrmView'
 import AnalyticsPanel from './components/AnalyticsPanel'
 import Pagination from './components/Pagination'
+import SearchHero from './components/SearchHero'
+import LiveProgress from './components/LiveProgress'
+import HistoryView from './components/HistoryView'
 
 const DEFAULT_SOURCES = [
   'ai_search',
@@ -577,306 +580,45 @@ export default function App() {
         )}
 
         {tab === 'history' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-extrabold">تاریخچه اسکن‌ها</h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => setShowImport(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition shadow-lg shadow-cyan-600/20"
-                >
-                  <Upload className="w-3.5 h-3.5" /> ایمپورت Excel / CSV
-                </button>
-                {jobs.length >= 2 && (
-                  <button
-                    onClick={() => {
-                      setDiffBase(jobs[1]?.id || '')
-                      setDiffTarget(jobs[0]?.id || '')
-                      setDiffResult(null)
-                      setShowDiff(true)
-                    }}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/20"
-                  >
-                    <GitCompare className="w-3.5 h-3.5" /> مقایسه دو اسکن
-                  </button>
-                )}
-              </div>
-            </div>
-            {jobs.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 p-14 text-center text-sm text-slate-400">
-                هنوز هیچ جستجویی انجام نداده‌ای. از تب «کشف لید» اولین اسکن رو شروع کن!
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {jobs.map((j) => (
-                  <div
-                    key={j.id}
-                    className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card p-5 space-y-3 hover:border-indigo-500/60 transition"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-bold text-base">{j.query}</div>
-                        <div className="text-xs text-slate-400 flex items-center gap-1 mt-1">
-                          <MapPin className="w-3.5 h-3.5 text-indigo-400" /> {j.city}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleDeleteJob(j.id)}
-                        className="text-slate-400 hover:text-rose-400 p-1"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className="px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-400 font-bold border border-indigo-500/20">
-                        {formatFaNum(j.merged_count)} لید یکتا
-                      </span>
-                      {j.new_since_last > 0 && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-                          +{formatFaNum(j.new_since_last)} جدید
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => openJob(j.id)}
-                        className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
-                      >
-                        مشاهده نتایج <ArrowLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleRescan(j.id)}
-                        className="px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 text-xs font-bold transition flex items-center justify-center gap-1"
-                        title="اسکن مجدد برای کشف لیدهای جدید"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" /> مجدد
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <HistoryView
+            jobs={jobs}
+            onOpenJob={openJob}
+            onDeleteJob={handleDeleteJob}
+            onRescan={handleRescan}
+            onOpenImport={() => setShowImport(true)}
+            onOpenDiff={() => {
+              setDiffBase(jobs[1]?.id || '')
+              setDiffTarget(jobs[0]?.id || '')
+              setDiffResult(null)
+              setShowDiff(true)
+            }}
+          />
         )}
 
         {tab === 'discover' && (
           <>
-            {/* HERO COMMAND CENTER */}
-            <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 dark:border-slate-800/90 bg-white/80 dark:bg-slate-900/65 glass-card p-6 sm:p-8 shadow-2xl shadow-slate-950/10 dark:shadow-black/40">
-              {/* Top glowing hairline */}
-              <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-l from-transparent via-indigo-500/70 to-transparent" />
+            <SearchHero
+              query={query}
+              city={city}
+              scanDepth={scanDepth}
+              selectedSourcesCount={selectedSources.length}
+              starting={starting}
+              isScanning={isScanning}
+              leadsCount={leads.length}
+              errorMsg={errorMsg}
+              onQueryChange={setQuery}
+              onCityChange={setCity}
+              onDepthChange={setScanDepth}
+              onSubmit={handleStart}
+            />
 
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                {/* Left / Main content */}
-                <div className="lg:col-span-8 space-y-6">
-                  <div className="space-y-3">
-                    <div className="inline-flex items-center gap-2 text-xs font-bold px-3.5 py-1.5 rounded-full bg-indigo-500/10 text-indigo-500 dark:text-indigo-300 border border-indigo-500/25">
-                      <Zap className="w-3.5 h-3.5" /> موتور کشف هم‌زمان • {formatFaNum(selectedSources.length)} منبع فعال
-                    </div>
-                    <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-                      <span className="bg-gradient-to-l from-slate-900 via-indigo-700 to-purple-600 dark:from-white dark:via-indigo-200 dark:to-emerald-300 bg-clip-text text-transparent">
-                        بانک مشتریان بالقوه شهرت
-                      </span>
-                      <br />
-                      <span className="text-slate-700 dark:text-slate-200 text-2xl sm:text-3xl">
-                        دقیق، ادغام‌شده و آماده تماس
-                      </span>
-                    </h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 max-w-2xl leading-relaxed">
-                      فقط صنف و شهر رو وارد کن؛ رادار لید هم‌زمان نقشه‌ها، گوگل، مراجع تخصصی هر صنف، دایرکتوری‌ها، دیوار و شیپور رو اسکن می‌کنه، تکراری‌ها رو ادغام می‌کنه و خروجی Excel حرفه‌ای می‌ده.
-                    </p>
-                  </div>
-
-                  {/* Command-bar search form */}
-                  <form onSubmit={handleStart} className="space-y-4">
-                    <div className="p-2 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/90 dark:bg-slate-950/90 shadow-inner grid grid-cols-1 md:grid-cols-12 gap-2">
-                      <div className="md:col-span-5 relative">
-                        <Search className="w-4 h-4 text-indigo-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={query}
-                          onChange={(e) => setQuery(e.target.value)}
-                          placeholder="حوزه شغلی (مثلاً: وکیل، مزون، دکتر)"
-                          className="w-full rounded-xl bg-transparent pr-10 pl-3 py-3 text-sm font-medium focus:outline-none placeholder:text-slate-400"
-                        />
-                      </div>
-                      <div className="md:col-span-4 relative md:border-r border-slate-200 dark:border-slate-800">
-                        <MapPin className="w-4 h-4 text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={city}
-                          onChange={(e) => setCity(e.target.value)}
-                          placeholder="شهر (مثلاً: همدان، تهران)"
-                          className="w-full rounded-xl bg-transparent pr-10 pl-3 py-3 text-sm font-medium focus:outline-none placeholder:text-slate-400"
-                        />
-                      </div>
-                      <button
-                        type="submit"
-                        disabled={starting}
-                        className="md:col-span-3 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-indigo-600 via-purple-600 to-indigo-500 hover:brightness-110 text-white font-bold text-sm py-3 shadow-lg shadow-indigo-600/30 transition disabled:opacity-60"
-                      >
-                        {starting ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Radar className="w-4 h-4" />
-                        )}
-                        شروع اسکن
-                      </button>
-                    </div>
-
-                    {/* Scan depth selector + Quick presets */}
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-950/90 p-1 rounded-full border border-slate-200 dark:border-slate-800">
-                        <span className="text-[11px] text-slate-400 px-2">عمق اسکن:</span>
-                        {[
-                          ['fast', 'سریع'],
-                          ['standard', 'استاندارد'],
-                          ['deep', 'عمیق محله‌ای'],
-                        ].map(([id, lbl]) => (
-                          <button
-                            key={id}
-                            type="button"
-                            onClick={() => setScanDepth(id)}
-                            className={`text-xs px-3 py-1 rounded-full font-bold transition ${
-                              scanDepth === id
-                                ? 'bg-indigo-600 text-white shadow'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                            }`}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] text-slate-400 font-medium">پیشنهاد سریع:</span>
-                        {QUICK_PRESETS.map((p) => {
-                          const Icon = p.icon
-                          return (
-                            <button
-                              key={p.query}
-                              type="button"
-                              onClick={() => {
-                                setQuery(p.query)
-                                setCity(p.city)
-                              }}
-                              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-500/15 hover:text-indigo-400 border border-slate-200 dark:border-slate-700/80 transition"
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                              {p.query} • {p.city}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  </form>
-
-                  {errorMsg && (
-                    <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 px-4 py-2.5 rounded-xl flex items-center gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0" /> {errorMsg}
-                    </div>
-                  )}
-                </div>
-
-                {/* Right animated radar visual */}
-                <div className="lg:col-span-4 flex flex-col items-center justify-center">
-                  <RadarPulse active={Boolean(isScanning)} count={leads.length} />
-                </div>
-              </div>
-            </section>
-
-            {/* LIVE SCAN PROGRESS */}
-            {activeJob && (
-              <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card p-6 space-y-4 shadow-xl">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    {isScanning ? (
-                      <div className="w-10 h-10 rounded-2xl bg-indigo-500/15 flex items-center justify-center">
-                        <Loader2 className="w-5 h-5 text-indigo-400 animate-spin" />
-                      </div>
-                    ) : (
-                      <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 flex items-center justify-center">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                      </div>
-                    )}
-                    <div>
-                      <div className="font-extrabold text-base">
-                        {activeJob.query} در {activeJob.city}
-                      </div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        خام: {formatFaNum(activeJob.raw_count)} • یکتا و ادغام‌شده: {formatFaNum(activeJob.merged_count || leads.length)}
-                        {activeJob.new_since_last > 0 && ` • جدید نسبت به قبل: ${formatFaNum(activeJob.new_since_last)}`}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-extrabold text-indigo-400 ml-1">
-                      {formatFaNum(activeJob.progress)}٪
-                    </span>
-                    {isScanning ? (
-                      <button
-                        onClick={() => handleCancelJob(activeJob.id)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/40 text-xs font-bold transition"
-                      >
-                        <StopCircle className="w-3.5 h-3.5" /> توقف اسکن
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleRescan(activeJob.id)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs font-bold transition"
-                        title="اسکن مجدد این شهر برای کشف لیدهای جدید"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" /> اسکن مجدد
-                      </button>
-                    )}
-                    {leads.length > 0 && (
-                      <>
-                        <a
-                          href={`/api/jobs/${activeJob.id}/export/excel`}
-                          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-lg shadow-emerald-600/20 transition"
-                        >
-                          <Download className="w-3.5 h-3.5" /> دانلود Excel
-                        </a>
-                        <a
-                          href={`/api/jobs/${activeJob.id}/export/csv`}
-                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold transition"
-                        >
-                          CSV
-                        </a>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-l from-indigo-500 via-purple-500 to-emerald-400 transition-all duration-500"
-                    style={{ width: `${activeJob.progress || 0}%` }}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {Object.entries(activeJob.source_statuses || {}).map(([id, st]) => (
-                    <div
-                      key={id}
-                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/70 p-3.5 flex flex-col gap-1.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold">{st.label || SOURCE_META[id]?.label || id}</span>
-                        {st.status === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-400" />}
-                        {st.status === 'done' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />}
-                        {(st.status === 'limited' || st.status === 'error') && (
-                          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate" title={st.note}>
-                        {formatFaNum(st.count)} مورد • {st.note}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+            <LiveProgress
+              activeJob={activeJob}
+              isScanning={isScanning}
+              leadsCount={leads.length}
+              onCancel={handleCancelJob}
+              onRescan={handleRescan}
+            />
 
             {/* BENTO GRID (Visible when idle so dashboard always looks rich & alive!) */}
             {!activeJob && (

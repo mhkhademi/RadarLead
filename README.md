@@ -4,7 +4,7 @@
 
 **سامانه هوشمند کشف، پاکسازی و مدیریت لیدهای محلی در هر شهر و صنف**
 
-[![Version](https://img.shields.io/badge/Version-1.7.0-6366F1?style=for-the-badge)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.8.0-6366F1?style=for-the-badge)](./CHANGELOG.md)
 [![CI](https://github.com/mhkhademi/RadarLead/actions/workflows/ci.yml/badge.svg)](https://github.com/mhkhademi/RadarLead/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
@@ -16,6 +16,12 @@
 
 فقط **حوزه شغلی** و **شهر** را وارد کنید؛ **رادار لید** به‌صورت خودکار منابع عمومی، نقشه‌ها، مراجع تخصصی هر صنف، دایرکتوری‌ها، آگهی‌ها و جستجوی هوشمند هوش مصنوعی را بررسی کرده و یک لیست **تمیز، ادغام‌شده، امتیازدهی‌شده و آماده بازاریابی** تحویل می‌دهد.
 
+</div>
+
+---
+
+<div align="center">
+  <img src="./docs/screenshots/dashboard-dark.png" alt="Radar Lead Dashboard" width="100%" />
 </div>
 
 ---
@@ -83,11 +89,15 @@ radar-lead/
 │   │   ├── App.jsx              # Main RTL dashboard, bulk actions, sorting & toasts
 │   │   ├── api.js               # API helpers, metadata, Hot Lead & phone formatting
 │   │   └── components/
+│   │       ├── SearchHero.jsx     # Command-bar search hero & scan depth selector
+│   │       ├── LiveProgress.jsx   # Live scan progress, cancel & per-source status
+│   │       ├── HistoryView.jsx    # Scan history, import & diff triggers
 │   │       ├── RadarPulse.jsx     # Animated SVG radar sweep visual
 │   │       ├── AnalyticsPanel.jsx # Mini source-share & completeness charts
+│   │       ├── Pagination.jsx     # Table & card grid pagination
 │   │       ├── CrmView.jsx        # Global tracked-leads CRM tab
 │   │       ├── LeadMap.jsx        # Interactive Leaflet map
-│   │       ├── LeadDrawer.jsx     # Lead details, SSL/speed, AI outreach & notes
+│   │       ├── LeadDrawer.jsx     # Lead details, SSL/speed, tags, AI outreach & notes
 │   │       └── SettingsView.jsx   # API keys, local session, DB health & backup/restore
 │   └── package.json
 ├── CHANGELOG.md                 # Full version history
