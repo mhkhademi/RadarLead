@@ -4,6 +4,7 @@
 
 **سامانه هوشمند کشف، پاکسازی و مدیریت لیدهای محلی در هر شهر و صنف**
 
+[![Version](https://img.shields.io/badge/Version-1.4.0-6366F1?style=for-the-badge)](./CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
@@ -20,28 +21,40 @@
 
 ## ✨ ویژگی‌های کلیدی
 
-* **🔍 اسکن نوبتی چندمنبعی (Ordered Pipeline):**
-  1. **نقشه OpenStreetMap** (با پشتیبانی از ۳ سرور آینه و کش مختصات شهر)
-  2. **نقشه نشان** (پشتیبانی از API رسمی + Fallback هوشمند ایندکس وب)
+### کشف چندمنبعی و کیفیت داده
+* **🔍 اسکن نوبتی چندمنبعی (Ordered Pipeline) + Retry خودکار:**
+  1. **نقشه OpenStreetMap** (۳ سرور آینه + کش مختصات شهر)
+  2. **نقشه نشان** (API رسمی + Fallback هوشمند ایندکس وب)
   3. **جستجوی گوگل / وب + Google Maps Places** (از طریق Serper API / Custom Search)
-  4. **مراجع تخصصی هر صنف** (رجیستری هوشمند: مرکز وکلا، کانون وکلا، دکتردکتر، دکترتو، نوبت.آی‌آر، پذیرش۲۴، کلید، دلتا، چیدانه، فیدیلیو، باما و...)
+  4. **مراجع تخصصی هر صنف** (مرکز وکلا، کانون وکلا، دکتردکتر، دکترتو، نوبت.آی‌آر، پذیرش۲۴، کلید، دلتا، چیدانه، فیدیلیو، باما و...)
   5. **دایرکتوری‌های عمومی مشاغل** (کتاب اول، بهترینو، رسمیو، بیزای)
-  6. **دیوار و شیپور** (استخراج اطلاعات عمومی + امکان ثبت نشست محلی کاربر)
-  7. **جستجوی هوشمند AI (۳ مرحله‌ای موازی):** لیست جامع وب + مراجع رسمی + کشف کسب‌وکارهای فعال **بدون وب‌سایت** (ایده‌آل برای فروش خدمات طراحی سایت!)
-* **🧠 استخراج عمیق صفحات لیست (Deep Listicle Parser):**
-  * به‌جای نمایش لینک صفحه‌های لیستی (مثل بهترینو)، وارد صفحه شده و از طریق `JSON-LD`، `__NEXT_DATA__` و بلوک‌های HTML، اطلاعات **تک‌تک افراد و کسب‌وکارها** را استخراج می‌کند.
-* **🧹 داور هوشمند کیفیت (Universal AI Lead Curator):**
-  * فیلتر عمومی و مستقل از صنف برای حذف تیترهای فوتر، مقالات آموزشی، عبارت‌های سئو، نام خالی شهر و اصناف نامرتبط.
-* **🔗 ادغام فازی و امتیازدهی (0 تا 100):**
-  * یکدست‌سازی حروف و ارقام فارسی/عربی، اعتبارسنجی پیش‌شماره تلفن ثابت هر شهر، استخراج **موبایل، تلفن ثابت، ایمیل، آدرس، وب‌سایت واقعی** (بدون ثبت سایت‌های دایرکتوری به‌جای سایت شخص) و شبکه‌های اجتماعی ایرانی و خارجی (اینستاگرام، تلگرام، واتساپ، ایتا، روبیکا، بله، لینکدین).
-* **🎨 رابط کاربری مدرن فارسی (RTL):**
-  * طراحی Glassmorphism با **فونت ایران‌سنس**، رادار متحرک زنده، حالت **تاریک و روشن**، ۳ نمای نمایش نتایج (**جدول هوشمند** / **کارت بصری** / **نقشه تعاملی Leaflet**)، فیلترهای یک‌کلیکی («فقط موبایل‌دار»، «بدون سایت»، «دارای اینستاگرام»، «فقط جدیدها») و کشوی جزئیات با پیگیری فروش (CRM ساده).
-* **📊 خروجی آماده کمپین:**
-  * فایل **Excel چندشیتی** (خلاصه آمار + لیست کامل + شیت فقط موبایل‌ها برای پیامک) و **CSV** (با UTF-8 BOM).
-* **🔐 امنیت و بهینه‌سازی دیتابیس:**
-  * SQLite در حالت `WAL` با ایندکس‌های ترکیبی و `UNIQUE(job_id, fingerprint)`.
-  * رمزنگاری محلی کلیدهای API و نشست‌ها روی دیسک با **Windows DPAPI**.
-  * محدودسازی CORS به آدرس‌های محلی و قیدهای `CHECK` در سطح دیتابیس.
+  6. **دیوار و شیپور** (اطلاعات عمومی + امکان ثبت نشست محلی کاربر)
+  7. **جستجوی هوشمند AI (چندمرحله‌ای):** عمومی + مراجع رسمی + کسب‌وکارهای فعال
+* **⚡ انتخاب عمق اسکن:** حالت‌های **`سریع`** (نتیجه فوری)، **`استاندارد`** و **`عمیق محله‌ای`** (حداکثر پوشش در شهرهای بزرگ).
+* **🛑 توقف ایمن اسکن (`Cancel Job`):** امکان متوقف کردن اسکن در حال اجرا با حفظ نتایج جمع‌آوری‌شده تا همان لحظه.
+* **🧠 پارسر عمیق صفحات لیست (`Deep Listicle Parser`):** استخراج اطلاعات تک‌تک کسب‌وکارها از `JSON-LD`، `__NEXT_DATA__` و بلوک‌های HTML دایرکتوری‌ها.
+* **🧹 داور هوشمند کیفیت (`AI Lead Curator`):** فیلتر عمومی و مستقل از صنف برای حذف تیترهای فوتر، مقالات، عبارت‌های سئو و اصناف نامرتبط.
+* **🔁 ادغام فازی و تشخیص سراسری بین اسکن‌ها (`Global Dedup`):** یکدست‌سازی فارسی/عربی، جلوگیری از تکرار بین اسکن‌های مختلف یک شهر و انتقال خودکار وضعیت CRM.
+* **🌐 بررسی سلامت فنی وب‌سایت:** چک زنده بودن سایت، وضعیت **`HTTPS` (SSL)** و **زمان پاسخ (`ms`)**.
+
+### فروش، پیگیری و بازاریابی (عمومی برای همه‌ی صنایع)
+* **🔥 برچسب عمومی «لید داغ»:** تشخیص خودکار لیدهای دارای موبایل مستقیم + امتیاز ۶۰+ یا تأیید در حداقل ۲ منبع مختلف.
+* **🤖 پیام‌ساز هوشمند (`AI Outreach Generator`):** تولید پیام معرفی و شروع همکاری فارسی مخصوص **واتساپ، پیامک و دایرکت اینستاگرام** (با قالب آماده آفلاین) + کپی و **ارسال مستقیم در واتساپ**.
+* **📋 تب اختصاصی «پیگیری مشتریان (CRM ساده)»:** مدیریت متمرکز همه‌ی لیدهای پیگیری‌شده در سراسر اسکن‌ها (`تماس گرفته شد`، `در حال پیگیری`، `مشتری شده`، `نامربوط`).
+* **🔄 اسکن مجدد یک‌کلیکی (`Diff View`):** شناسایی سریع لیدهای تازه‌اضافه‌شده نسبت به اسکن‌های قبلی.
+* **📊 خروجی آماده کمپین:** فایل **Excel چندشیتی** (خلاصه آمار + لیست کامل + شیت فقط موبایل‌ها) و **CSV (UTF-8 BOM)**.
+
+### رابط کاربری و تجربه کاربری (UI/UX)
+* **🎨 طراحی مدرن فارسی (RTL) با فونت ایران‌سنس:** حالت **تاریک و روشن**، Glassmorphism و رادار متحرک زنده.
+* **🗂️ ۳ نمای نمایش نتایج:** **جدول هوشمند** / **کارت بصری** / **نقشه تعاملی Leaflet**.
+* **☑️ انتخاب گروهی (`Bulk Actions`):** تغییر وضعیت دسته‌ای، کپی یک‌جای شماره‌های موبایل و خروجی CSV فقط از موارد انتخاب‌شده.
+* **📈 نمودارهای تحلیلی مینی:** سهم هر منبع از لیدهای یکتا و نرخ تکمیل اطلاعات.
+* **↕️ مرتب‌سازی ستون‌ها + نوتیفیکیشن Toast + فیلترهای سریع** (لید داغ، فقط موبایل‌دار، بدون سایت، دارای اینستاگرام، جدیدها، حداقل امتیاز).
+
+### امنیت، سرعت و مدیریت دیتابیس
+* **⚡ کش هوشمند ۲۴ ساعته (`search_cache`):** جلوگیری از مصرف دوباره اعتبار `Serper` و `AI` هنگام تکرار جستجو در همان روز.
+* **🔐 رمزنگاری محلی کلیدها و کوکی‌ها روی دیسک** با **Windows DPAPI**.
+* **🗄️ کارت مدیریت دیتابیس داخل تنظیمات:** نمایش سلامت (`integrity`)، حجم فایل، کش فعال، دکمه **`بهینه‌سازی (VACUUM)`**، **`پاک کردن کش`** و **بکاپ/بازیابی یک‌کلیکی (`.db`)**.
 
 ---
 
@@ -51,13 +64,13 @@
 radar-lead/
 ├── backend/
 │   ├── app/
-│   │   ├── main.py              # FastAPI endpoints, SSE stream, SPA serving
+│   │   ├── main.py              # FastAPI endpoints, SSE stream, backup/restore, SPA
 │   │   ├── config.py            # Configuration & default settings
-│   │   ├── database.py          # SQLite (WAL), DPAPI encryption, indexes, VACUUM
-│   │   ├── runner.py            # Ordered multi-source discovery pipeline
-│   │   ├── collectors.py        # OSM, Neshan, Google/Serper, Directories, Divar, Sheypoor
-│   │   ├── ai_helper.py         # Keyword expansion, 3-round AI web search & universal curator
-│   │   ├── list_parser.py       # Deep parser for Iranian directories & listicles
+│   │   ├── database.py          # SQLite (WAL), DPAPI, 24h cache, indexes, VACUUM
+│   │   ├── runner.py            # Ordered pipeline, cancel flag & auto-retry
+│   │   ├── collectors.py        # OSM (3 mirrors), Neshan, Google/Serper, Divar, Sheypoor
+│   │   ├── ai_helper.py         # Keyword expansion, AI web search, curator & outreach
+│   │   ├── list_parser.py       # Deep parser for directories & listicles
 │   │   ├── vertical_registry.py # Smart vertical reference registry by profession
 │   │   ├── normalize.py         # Persian/Arabic digits, text & Iran phone normalization
 │   │   ├── extractor.py         # Contact & social media extractor
@@ -66,14 +79,17 @@ radar-lead/
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
-│   │   ├── App.jsx              # Main RTL dashboard (Table / Cards / Map / History)
-│   │   ├── api.js               # API helpers, source metadata & phone formatting
+│   │   ├── App.jsx              # Main RTL dashboard, bulk actions, sorting & toasts
+│   │   ├── api.js               # API helpers, metadata, Hot Lead & phone formatting
 │   │   └── components/
-│   │       ├── RadarPulse.jsx   # Animated SVG radar sweep visual
-│   │       ├── LeadMap.jsx      # Interactive Leaflet map
-│   │       ├── LeadDrawer.jsx   # Slide-over lead details & CRM notes
-│   │       └── SettingsView.jsx # API keys, local session & custom vertical sources
+│   │       ├── RadarPulse.jsx     # Animated SVG radar sweep visual
+│   │       ├── AnalyticsPanel.jsx # Mini source-share & completeness charts
+│   │       ├── CrmView.jsx        # Global tracked-leads CRM tab
+│   │       ├── LeadMap.jsx        # Interactive Leaflet map
+│   │       ├── LeadDrawer.jsx     # Lead details, SSL/speed, AI outreach & notes
+│   │       └── SettingsView.jsx   # API keys, local session, DB health & backup/restore
 │   └── package.json
+├── CHANGELOG.md                 # Full version history (v1.0.0 → v1.4.0)
 ├── start.bat                    # One-click Windows launcher
 └── .gitignore
 ```
@@ -102,7 +118,7 @@ npm run build
 ```
 
 ### ۳. اجرای برنامه
-در ویندوز کافی است روی **`start.bat`** دابل‌کلیک کنید یا دستور زیر را اجرا کنید:
+در ویندوز روی **`start.bat`** دابل‌کلیک کنید یا دستور زیر را اجرا کنید:
 ```bash
 cd backend
 .venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -114,32 +130,21 @@ http://127.0.0.1:8000
 
 ---
 
-## ⚙️ تنظیم کلیدهای API (اختیاری از داخل پنل)
-
-پس از اجرا، از تب **تنظیمات** داخل وب‌اپ می‌توانید کلیدهای زیر را به‌صورت امن و محلی وارد کنید:
+## ⚙️ تنظیم کلیدهای API (از تب تنظیمات پنل)
 
 | سرویس | کاربرد |
 | :--- | :--- |
-| **LLM Provider** (`Gemini` / `OpenAI` / `OpenAI-Compatible`) | جستجوی هوشمند ۳ مرحله‌ای وب، گسترش کلمات کلیدی و فیلتر نهایی کیفیت |
+| **LLM Provider** (`Gemini` / `OpenAI` / `OpenAI-Compatible`) | جستجوی هوشمند AI، گسترش کلمات کلیدی، داور کیفیت و پیام‌ساز فروش |
 | **Serper API Key** | جستجوی واقعی گوگل، گوگل مپ (`Places`)، مراجع صنفی، دایرکتوری‌ها، دیوار و شیپور |
 | **Neshan API Key** | جستجو و موقعیت‌یابی نقشه نشان |
 
-> **نکته امنیتی:** هیچ کلید API، کوکی یا فایل دیتابیس (`*.db`) در مخزن گیت قرار نمی‌گیرد و در `.gitignore` مسدود شده است. کلیدهای واردشده در پنل به‌صورت محلی با **Windows DPAPI** رمزنگاری می‌شوند.
+> **نکته امنیتی:** هیچ کلید API، کوکی یا فایل دیتابیس (`*.db`) در مخزن گیت قرار نمی‌گیرد. کلیدهای واردشده در پنل به‌صورت محلی با **Windows DPAPI** رمزنگاری می‌شوند.
 
 ---
 
-## 📸 نمای کلی جریان کار
+## 📜 تاریخچه نسخه‌ها
 
-```mermaid
-flowchart LR
-    A["ورودی: شغل + شهر"] --> B["گسترش کلمات کلیدی\nو تشخیص صنف"]
-    B --> C["نقشه‌ها\n(OSM / نشان)"]
-    C --> D["گوگل + مراجع صنفی\n+ دایرکتوری‌ها"]
-    D --> E["دیوار و شیپور"]
-    E --> F["جستجوی عمیق AI\n(۳ مرحله‌ای)"]
-    F --> G["ادغام فازی +\nداور هوشمند کیفیت"]
-    G --> H["امتیازدهی، نقشه\nو خروجی Excel / CSV"]
-```
+برای مشاهده جزئیات کامل هر نسخه (`v1.0.0` تا `v1.4.0`)، فایل [CHANGELOG.md](./CHANGELOG.md) را ببینید.
 
 ---
 
