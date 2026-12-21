@@ -90,7 +90,7 @@ radar-lead/
 │   │       ├── LeadDrawer.jsx     # Lead details, SSL/speed, AI outreach & notes
 │   │       └── SettingsView.jsx   # API keys, local session, DB health & backup/restore
 │   └── package.json
-├── CHANGELOG.md                 # Full version history (v1.0.0 → v1.4.0)
+├── CHANGELOG.md                 # Full version history
 ├── start.bat                    # One-click Windows launcher
 └── .gitignore
 ```
@@ -151,7 +151,7 @@ docker compose up -d --build
 
 ## 📜 تاریخچه نسخه‌ها
 
-برای مشاهده جزئیات کامل هر نسخه (`v1.0.0` تا `v1.4.0`)، فایل [CHANGELOG.md](./CHANGELOG.md) را ببینید.
+برای مشاهده جزئیات کامل تغییرات هر نسخه، فایل [CHANGELOG.md](./CHANGELOG.md) را ببینید.
 
 ---
 
