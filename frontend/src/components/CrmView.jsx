@@ -107,7 +107,7 @@ export default function CrmView({ onSelectLead, refreshToken }) {
                 </span>
                 {isHotProspect(lead) && (
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 inline-flex items-center gap-1">
-                    <Flame className="w-3 h-3" /> فرصت طلایی
+                    <Flame className="w-3 h-3" /> لید داغ
                   </span>
                 )}
               </div>

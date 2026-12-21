@@ -78,7 +78,7 @@ class UpdateLeadRequest(BaseModel):
 
 class OutreachRequest(BaseModel):
     channel: str = Field(default="whatsapp")  # whatsapp | sms | instagram
-    offer: str = Field(default="طراحی وب‌سایت حرفه‌ای و اختصاصی")
+    offer: str = Field(default="معرفی خدمات و همکاری حرفه‌ای")
 
 
 class AddVerticalSourceRequest(BaseModel):

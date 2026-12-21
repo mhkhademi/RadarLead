@@ -84,14 +84,13 @@ export function scoreColor(score) {
 }
 
 /**
- * Hot Prospect for selling website design services:
- * Has mobile number + NO personal website + (active Instagram OR solid score >= 45)
+ * Universal Hot Lead criteria (industry-agnostic):
+ * Has direct mobile number + high completeness score (>= 60) OR confirmed across 2+ sources.
  */
 export function isHotProspect(lead) {
   if (!lead) return false
   const hasMobile = Array.isArray(lead.mobiles) && lead.mobiles.length > 0
-  const noSite = !lead.website
-  const hasIg = Boolean(lead.instagram)
   const score = Number(lead.score || 0)
-  return hasMobile && noSite && (hasIg || score >= 45)
+  const multiSource = Array.isArray(lead.sources) && lead.sources.length >= 2
+  return hasMobile && (score >= 60 || multiSource)
 }

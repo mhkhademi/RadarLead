@@ -380,37 +380,37 @@ async def generate_outreach_message(
     has_ig = bool(lead.get("instagram"))
     has_site = bool(lead.get("website"))
 
-    offer_text = (offer or "طراحی وب‌سایت حرفه‌ای و اختصاصی").strip()
+    offer_text = (offer or "معرفی خدمات و همکاری حرفه‌ای").strip()
     ch = (channel or "whatsapp").lower()
     if ch not in ("whatsapp", "sms", "instagram"):
         ch = "whatsapp"
 
-    # Smart offline Persian fallback
-    if not has_site and has_ig:
-        hook = f"پیج اینستاگرام {name} رو دیدم، کارتون خیلی تمیزه؛ اما دیدم هنوز وب‌سایت اختصاصی ندارین."
-    elif not has_site:
-        hook = f"اطلاعات {name} رو توی {city} دیدم؛ حیف بود که کسب‌وکاری به این خوبی هنوز وب‌سایت رسمی نداره."
+    # Smart universal offline Persian fallback (works for ANY B2B/sales goal)
+    if has_ig:
+        hook = f"صفحه اینستاگرام و فعالیت {name} در {city} رو دیدم؛ کارتون خیلی منظم و حرفه‌ایه."
+    elif has_site:
+        hook = f"اطلاعات و وب‌سایت {name} در {city} رو بررسی کردم و به نظرم می‌تونیم همکاری خیلی خوبی داشته باشیم."
     else:
-        hook = f"سایت و حضور آنلاین {name} رو بررسی کردم و چند ایده خوب برای جذب مشتری بیشتر از گوگل به نظرم رسید."
+        hook = f"اطلاعات {name} رو در حوزه {category} در {city} دیدم و خوشحال می‌شم یک پیشنهاد کوتاه براتون ارسال کنم."
 
     if ch == "sms":
         fallback = (
             f"سلام وقت بخیر، {name} عزیز.\n"
-            f"برای حوزه {category} در {city} پیشنهاد {offer_text} داریم تا مستقیم از گوگل مشتری بگیرید.\n"
-            f"اگر مایل هستید نمونه‌کار بفرستم، همین‌جا یا توی واتساپ پیام بدید."
+            f"در حوزه {category} ({city}) در زمینه {offer_text} فعال هستیم.\n"
+            f"اگر مایلید جزئیات کوتاه یا شرایط همکاری بفرستیم، همین‌جا اطلاع بدید."
         )
     elif ch == "instagram":
         fallback = (
             f"سلام {name} عزیز ✨\n"
             f"{hook}\n"
-            f"اگر دوست داشتید یک نمونه طراحی اولیه رایگان برای {category}تون بفرستم، بهم بگید!"
+            f"ما در زمینه «{offer_text}» فعالیت می‌کنیم؛ اگر مایلید جزئیاتش رو همین‌جا بفرستم!"
         )
     else:
         fallback = (
             f"سلام وقتتون بخیر، {name} عزیز 👋\n"
             f"{hook}\n"
-            f"ما توی زمینه {offer_text} مخصوص {category} در {city} کار می‌کنیم تا علاوه بر اعتمادسازی، مستقیم از سرچ گوگل مشتری جدید جذب کنید.\n"
-            f"اگر مایل باشید چند نمونه‌کار واقعی و برآورد هزینه رو براتون ارسال کنم؟"
+            f"ما در زمینه «{offer_text}» مخصوص کسب‌وکارهای {category} در {city} فعالیت می‌کنیم.\n"
+            f"اگر مایل باشید جزئیات کوتاه و شرایط همکاری رو براتون ارسال کنم؟"
         )
 
     api_key = (settings.get("llm_api_key") or "").strip()
@@ -424,17 +424,18 @@ async def generate_outreach_message(
         "instagram": "متن دوستانه و کوتاه (۳ خط) مناسب دایرکت اینستاگرام.",
     }[ch]
 
-    prompt = f"""یک پیام فروش بسیار طبیعی، محترمانه و متقاعدکننده به زبان فارسی بنویس.
+    prompt = f"""یک پیام معرفی و شروع همکاری (Outreach) بسیار طبیعی، محترمانه و حرفه‌ای به زبان فارسی بنویس.
 مشخصات لید:
 - نام: {name}
 - صنف: {category}
 - شهر: {city}
 - پیج اینستاگرام دارد؟ {"بله" if has_ig else "خیر"}
-- وب‌سایت شخصی دارد؟ {"بله" if has_site else "خیر (نقطه فروش اصلی ما!)"}
-- پیشنهاد ما: {offer_text}
+- وب‌سایت دارد؟ {"بله" if has_site else "خیر"}
+- پیشنهاد / موضوع پیام ما: {offer_text}
 
 قوانین کانال ({ch}):
 {channel_rules}
+هیچ فرضی درباره طراحی سایت نگذار مگر اینکه خود کاربر در «پیشنهاد» نوشته باشد.
 فقط JSON معتبر برگردان:
 {{"message": "متن نهایی پیام"}}"""
 

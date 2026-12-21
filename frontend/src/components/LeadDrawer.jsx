@@ -27,7 +27,7 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
 
   // AI Outreach state
   const [channel, setChannel] = useState('whatsapp')
-  const [offer, setOffer] = useState('طراحی وب‌سایت حرفه‌ای و اختصاصی')
+  const [offer, setOffer] = useState('')
   const [outreachText, setOutreachText] = useState('')
   const [outreachSource, setOutreachSource] = useState('')
   const [generating, setGenerating] = useState(false)
@@ -96,7 +96,7 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
               </span>
               {hot && (
                 <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gradient-to-l from-amber-500/25 to-rose-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5 text-amber-400" /> فرصت طلایی طراحی سایت
+                  <Flame className="w-3.5 h-3.5 text-amber-400" /> لید داغ
                 </span>
               )}
               {lead.is_new_in_diff && (
@@ -273,7 +273,7 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
             type="text"
             value={offer}
             onChange={(e) => setOffer(e.target.value)}
-            placeholder="پیشنهاد تو (مثلاً: طراحی وب‌سایت حرفه‌ای و سئو)"
+            placeholder="موضوع پیشنهاد یا محصول شما (مثلاً: همکاری B2B، نرم‌افزار، مشاوره، طراحی سایت...)"
             className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           <button

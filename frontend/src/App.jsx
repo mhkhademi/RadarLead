@@ -739,7 +739,7 @@ export default function App() {
                 {[
                   { label: 'کل لیدهای یکتا', value: leads.length, color: 'text-slate-900 dark:text-white' },
                   { label: 'دارای شماره موبایل', value: stats.withMobile, color: 'text-emerald-400' },
-                  { label: '🔥 فرصت طلایی طراحی سایت', value: stats.hotCount, color: 'text-amber-400' },
+                  { label: '🔥 لیدهای داغ (آماده تماس)', value: stats.hotCount, color: 'text-amber-400' },
                   { label: 'بدون وب‌سایت', value: stats.withoutSite, color: 'text-indigo-400' },
                 ].map((k) => (
                   <div
@@ -778,7 +778,7 @@ export default function App() {
                           : 'border-amber-500/40 text-amber-400 hover:bg-amber-500/10'
                       }`}
                     >
-                      <Flame className="w-3.5 h-3.5" /> فرصت طلایی ({formatFaNum(stats.hotCount)})
+                      <Flame className="w-3.5 h-3.5" /> لید داغ ({formatFaNum(stats.hotCount)})
                     </button>
                     <button
                       onClick={() => setOnlyMobile((v) => !v)}
@@ -878,7 +878,7 @@ export default function App() {
                             <h4 className="font-bold text-sm leading-snug line-clamp-2">{lead.name}</h4>
                             {isHotProspect(lead) && (
                               <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                <Flame className="w-3 h-3" /> فرصت طلایی
+                                <Flame className="w-3 h-3" /> لید داغ
                               </span>
                             )}
                           </div>
@@ -947,7 +947,7 @@ export default function App() {
                               <div className="flex items-center gap-1.5 flex-wrap mt-1">
                                 {isHotProspect(lead) && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500/20 to-rose-500/15 text-amber-400 border border-amber-500/35">
-                                    <Flame className="w-3 h-3" /> فرصت طلایی
+                                    <Flame className="w-3 h-3" /> لید داغ
                                   </span>
                                 )}
                                 {lead.is_new_in_diff && (
