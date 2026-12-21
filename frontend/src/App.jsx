@@ -30,6 +30,7 @@ import {
   Flame,
   Users,
   RefreshCw,
+  StopCircle,
   Stethoscope,
   Scale,
   Scissors,
@@ -163,10 +164,10 @@ export default function App() {
       try {
         const job = JSON.parse(ev.data)
         setActiveJob(job)
-        if (job.status === 'completed' || job.status === 'failed') {
+        if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
           es.close()
           loadJobs()
-          if (job.status === 'completed') {
+          if (job.status === 'completed' || job.status === 'cancelled') {
             const data = await apiGet(`/jobs/${jobId}/leads`)
             setLeads(data.leads || [])
           }
@@ -232,6 +233,12 @@ export default function App() {
     } catch {
       setErrorMsg('خطا در شروع اسکن مجدد.')
     }
+  }
+
+  const handleCancelJob = async (jobId) => {
+    try {
+      await apiPost(`/jobs/${jobId}/cancel`, {})
+    } catch {}
   }
 
   const handleDeleteJob = async (jobId) => {
@@ -579,7 +586,14 @@ export default function App() {
                     <span className="text-sm font-extrabold text-indigo-400 ml-1">
                       {formatFaNum(activeJob.progress)}٪
                     </span>
-                    {!isScanning && (
+                    {isScanning ? (
+                      <button
+                        onClick={() => handleCancelJob(activeJob.id)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/40 text-xs font-bold transition"
+                      >
+                        <StopCircle className="w-3.5 h-3.5" /> توقف اسکن
+                      </button>
+                    ) : (
                       <button
                         onClick={() => handleRescan(activeJob.id)}
                         className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs font-bold transition"

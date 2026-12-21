@@ -202,6 +202,12 @@ def init_db() -> None:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS search_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    payload TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
+
                 -- Composite & performance indexes
                 CREATE INDEX IF NOT EXISTS idx_leads_job ON leads(job_id);
                 CREATE INDEX IF NOT EXISTS idx_leads_job_score ON leads(job_id, score DESC, name ASC);
@@ -247,11 +253,14 @@ def _migrate_plaintext_secrets_and_cleanup(conn: sqlite3.Connection) -> None:
 
 
 def optimize_db() -> dict[str, Any]:
-    """Run integrity check, remove empty secret rows, PRAGMA optimize, and VACUUM."""
+    """Run integrity check, remove empty secret rows, purge expired cache, PRAGMA optimize, and VACUUM."""
+    import time
+
     with _lock:
         conn = get_conn()
         try:
             _migrate_plaintext_secrets_and_cleanup(conn)
+            conn.execute("DELETE FROM search_cache WHERE created_at < ?", (time.time() - 86400,))
             conn.execute("PRAGMA optimize;")
             conn.commit()
             # VACUUM cannot run inside a transaction
@@ -263,7 +272,7 @@ def optimize_db() -> dict[str, Any]:
             journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
             counts = {
                 t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                for t in ("settings", "jobs", "leads", "custom_vertical_sources")
+                for t in ("settings", "jobs", "leads", "custom_vertical_sources", "search_cache")
             }
         finally:
             conn.close()
@@ -286,7 +295,7 @@ def get_db_health() -> dict[str, Any]:
             journal = conn.execute("PRAGMA journal_mode;").fetchone()[0]
             counts = {
                 t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-                for t in ("settings", "jobs", "leads", "custom_vertical_sources")
+                for t in ("settings", "jobs", "leads", "custom_vertical_sources", "search_cache")
             }
             indexes = [
                 r[0]
@@ -305,6 +314,134 @@ def get_db_health() -> dict[str, Any]:
         "counts": counts,
         "indexes": indexes,
     }
+
+
+def get_cache(cache_key: str, ttl_sec: int = 86400) -> Any | None:
+    import time
+
+    now = time.time()
+    with _lock:
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                "SELECT payload, created_at FROM search_cache WHERE cache_key = ?",
+                (cache_key,),
+            ).fetchone()
+            if not row:
+                return None
+            if now - float(row["created_at"]) > ttl_sec:
+                conn.execute("DELETE FROM search_cache WHERE cache_key = ?", (cache_key,))
+                conn.commit()
+                return None
+            try:
+                return json.loads(row["payload"])
+            except Exception:
+                return None
+        finally:
+            conn.close()
+
+
+def set_cache(cache_key: str, payload: Any) -> None:
+    import time
+
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO search_cache (cache_key, payload, created_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at
+                """,
+                (cache_key, json.dumps(payload, ensure_ascii=False), time.time()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def clear_search_cache() -> int:
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute("DELETE FROM search_cache")
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
+
+
+def create_db_backup_bytes() -> bytes:
+    """Create a consistent online SQLite backup and return its raw bytes."""
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+        tmp_path = tmp.name
+    try:
+        with _lock:
+            src = get_conn()
+            dst = sqlite3.connect(tmp_path)
+            try:
+                src.backup(dst)
+                dst.commit()
+            finally:
+                dst.close()
+                src.close()
+        with open(tmp_path, "rb") as f:
+            return f.read()
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
+def restore_db_from_bytes(raw_bytes: bytes) -> dict[str, Any]:
+    """Validate an uploaded SQLite DB file in a temp location, then safely replace DB_PATH."""
+    import shutil
+    import tempfile
+
+    if not raw_bytes or not raw_bytes.startswith(b"SQLite format 3\x00"):
+        raise ValueError("فایل آپلودشده یک دیتابیس معتبر SQLite نیست.")
+
+    with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
+        tmp_path = tmp.name
+        tmp.write(raw_bytes)
+
+    try:
+        check_conn = sqlite3.connect(tmp_path)
+        try:
+            res = check_conn.execute("PRAGMA integrity_check;").fetchone()[0]
+            if res != "ok":
+                raise ValueError(f"یکپارچگی فایل بکاپ نامعتبر است: {res}")
+            tables = {
+                r[0]
+                for r in check_conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            }
+            if not {"jobs", "leads", "settings"}.issubset(tables):
+                raise ValueError("ساختار جداول فایل بکاپ با رادار لید مطابقت ندارد.")
+        finally:
+            check_conn.close()
+
+        with _lock:
+            # Remove stale WAL/SHM before replacing
+            for suf in ("-wal", "-shm"):
+                side = str(DB_PATH) + suf
+                if os.path.exists(side):
+                    try:
+                        os.remove(side)
+                    except Exception:
+                        pass
+            shutil.copyfile(tmp_path, str(DB_PATH))
+        init_db()
+        return get_db_health()
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
 
 
 def get_settings(mask_secrets: bool = False) -> dict[str, Any]:

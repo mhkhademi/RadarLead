@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -16,6 +16,8 @@ from pydantic import BaseModel, Field
 from .ai_helper import generate_outreach_message
 from .database import (
     add_custom_vertical_source,
+    clear_search_cache,
+    create_db_backup_bytes,
     create_job,
     delete_custom_vertical_source,
     delete_job,
@@ -29,11 +31,12 @@ from .database import (
     list_custom_vertical_sources,
     list_jobs,
     optimize_db,
+    restore_db_from_bytes,
     update_lead,
     update_settings,
 )
 from .exporter import build_csv_bytes, build_excel_bytes
-from .runner import SOURCE_LABELS, run_discovery_job
+from .runner import SOURCE_LABELS, request_cancel_job, run_discovery_job
 from .vertical_registry import GENERAL_DIRECTORIES, VERTICAL_REGISTRY
 
 init_db()
@@ -102,6 +105,46 @@ def db_health() -> dict[str, Any]:
 @app.post("/api/db/optimize")
 def db_optimize() -> dict[str, Any]:
     return optimize_db()
+
+
+@app.post("/api/db/cache/clear")
+def db_clear_cache() -> dict[str, Any]:
+    deleted = clear_search_cache()
+    return {"cleared": deleted}
+
+
+@app.get("/api/db/backup")
+def db_backup():
+    from datetime import datetime
+
+    content = create_db_backup_bytes()
+    fname = f"radar-lead-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.db"
+    return Response(
+        content=content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.post("/api/db/restore")
+async def db_restore(request: Request) -> dict[str, Any]:
+    raw = await request.body()
+    if len(raw) > 50 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File too large (max 50MB)")
+    try:
+        health_info = restore_db_from_bytes(raw)
+        return {"ok": True, "health": health_info}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def api_cancel_job(job_id: str) -> dict[str, Any]:
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    request_cancel_job(job_id)
+    return {"cancelling": True}
 
 
 @app.get("/api/meta")
@@ -184,7 +227,7 @@ async def stream_job_progress(job_id: str):
             if payload != last_payload:
                 yield f"data: {payload}\n\n"
                 last_payload = payload
-            if job.get("status") in ("completed", "failed"):
+            if job.get("status") in ("completed", "failed", "cancelled"):
                 break
             await asyncio.sleep(0.8)
 

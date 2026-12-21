@@ -1,17 +1,78 @@
-import React, { useEffect, useState } from 'react'
-import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2 } from 'lucide-react'
-import { apiDelete, apiGet, apiPost, apiPut } from '../api'
+import React, { useEffect, useRef, useState } from 'react'
+import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser } from 'lucide-react'
+import { apiDelete, apiGet, apiPost, apiPut, formatFaNum } from '../api'
 
 export default function SettingsView() {
   const [settings, setSettings] = useState(null)
   const [customVerticals, setCustomVerticals] = useState([])
+  const [dbHealth, setDbHealth] = useState(null)
+  const [dbMsg, setDbMsg] = useState('')
+  const [dbBusy, setDbBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [newV, setNewV] = useState({ vertical_key: '', vertical_label: '', domain: '', site_name: '' })
+  const restoreInputRef = useRef(null)
+
+  const loadDbHealth = () => {
+    apiGet('/db/health').then(setDbHealth).catch(() => {})
+  }
 
   useEffect(() => {
     apiGet('/settings').then(setSettings).catch(() => {})
     apiGet('/meta').then((m) => setCustomVerticals(m.custom_vertical_sources || [])).catch(() => {})
+    loadDbHealth()
   }, [])
+
+  const handleOptimizeDb = async () => {
+    setDbBusy(true)
+    setDbMsg('')
+    try {
+      const res = await apiPost('/db/optimize', {})
+      setDbHealth((prev) => ({ ...(prev || {}), ...res }))
+      setDbMsg(`بهینه‌سازی انجام شد! حجم فعلی: ${formatFaNum(res.size_kb)} KB`)
+    } catch {
+      setDbMsg('خطا در بهینه‌سازی دیتابیس.')
+    } finally {
+      setDbBusy(false)
+    }
+  }
+
+  const handleClearCache = async () => {
+    setDbBusy(true)
+    setDbMsg('')
+    try {
+      const res = await apiPost('/db/cache/clear', {})
+      setDbMsg(`${formatFaNum(res.cleared || 0)} رکورد کش پاک شد.`)
+      loadDbHealth()
+    } catch {
+      setDbMsg('خطا در پاک کردن کش.')
+    } finally {
+      setDbBusy(false)
+    }
+  }
+
+  const handleRestoreFile = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setDbBusy(true)
+    setDbMsg('')
+    try {
+      const buf = await file.arrayBuffer()
+      const res = await fetch('/api/db/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: buf,
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.detail || 'Restore failed')
+      setDbHealth(json.health)
+      setDbMsg('بکاپ با موفقیت بازیابی شد! صفحه را رفرش کنید.')
+    } catch (err) {
+      setDbMsg(`خطا در بازیابی: ${err.message}`)
+    } finally {
+      setDbBusy(false)
+      if (restoreInputRef.current) restoreInputRef.current.value = ''
+    }
+  }
 
   if (!settings) {
     return <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری تنظیمات...</div>
@@ -194,6 +255,87 @@ export default function SettingsView() {
             />
           </label>
         </div>
+      </section>
+
+      {/* Database Management Card */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-cyan-400 font-bold text-sm">
+            <Database className="w-4 h-4" /> مدیریت، کش ۲۴ ساعته و بکاپ دیتابیس
+          </div>
+          {dbHealth && (
+            <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+              dbHealth.integrity === 'ok'
+                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+            }`}>
+              سلامت: {dbHealth.integrity} • {dbHealth.journal_mode?.toUpperCase()}
+            </span>
+          )}
+        </div>
+
+        {dbHealth && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+            {[
+              ['حجم فایل', `${formatFaNum(dbHealth.size_kb)} KB`],
+              ['اسکن‌ها', formatFaNum(dbHealth.counts?.jobs || 0)],
+              ['کل لیدها', formatFaNum(dbHealth.counts?.leads || 0)],
+              ['کش فعال', formatFaNum(dbHealth.counts?.search_cache || 0)],
+              ['صفحات آزاد', formatFaNum(dbHealth.freelist_count || 0)],
+            ].map(([lbl, val]) => (
+              <div key={lbl} className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3">
+                <div className="text-[11px] text-slate-400">{lbl}</div>
+                <div className="text-sm font-extrabold mt-1">{val}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={dbBusy}
+            onClick={handleOptimizeDb}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold transition"
+          >
+            <Sparkles className="w-3.5 h-3.5" /> بهینه‌سازی (VACUUM)
+          </button>
+          <button
+            type="button"
+            disabled={dbBusy}
+            onClick={handleClearCache}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 disabled:opacity-50 text-xs font-bold transition"
+          >
+            <Eraser className="w-3.5 h-3.5" /> پاک کردن کش
+          </button>
+          <a
+            href="/api/db/backup"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
+          >
+            <Download className="w-3.5 h-3.5" /> دانلود بکاپ (.db)
+          </a>
+          <button
+            type="button"
+            disabled={dbBusy}
+            onClick={() => restoreInputRef.current?.click()}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 text-xs font-bold transition"
+          >
+            <Upload className="w-3.5 h-3.5" /> بازیابی بکاپ
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".db,.sqlite,.sqlite3"
+            onChange={handleRestoreFile}
+            className="hidden"
+          />
+        </div>
+
+        {dbMsg && (
+          <div className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 rounded-xl">
+            {dbMsg}
+          </div>
+        )}
       </section>
 
       {/* Custom Vertical Sources */}

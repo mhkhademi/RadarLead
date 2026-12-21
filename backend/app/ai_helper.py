@@ -235,6 +235,8 @@ async def collect_ai_web_search(
     """
     from .extractor import extract_contacts
     from .normalize import clean_domain
+    from .database import get_cache, set_cache
+    import hashlib
 
     api_key = (settings.get("llm_api_key") or "").strip()
     base_url = (settings.get("llm_base_url") or "").strip().rstrip("/")
@@ -246,6 +248,17 @@ async def collect_ai_web_search(
             "status": "skipped",
             "count": 0,
             "note": "کلید یا Base URL هوش مصنوعی در تنظیمات ثبت نشده است.",
+        }
+
+    ai_ck = "ai_search:" + hashlib.sha1(
+        f"{normalize_persian(query).lower()}|{normalize_persian(city).lower()}|{scan_depth}|{model}".encode("utf-8")
+    ).hexdigest()[:24]
+    cached_ai = get_cache(ai_ck, ttl_sec=86400)
+    if isinstance(cached_ai, list) and cached_ai:
+        return cached_ai, {
+            "status": "done",
+            "count": len(cached_ai),
+            "note": f"جستجوی AI ({model}) — از کش ۲۴ ساعته (بدون مصرف اعتبار)",
         }
 
     # Build /v1/responses endpoint cleanly
@@ -466,6 +479,9 @@ async def generate_outreach_message(
         for res in round_results:
             if isinstance(res, list):
                 leads.extend(res)
+
+        if leads:
+            set_cache(ai_ck, leads)
 
         depth_labels = {"fast": "سریع (۱ مرحله)", "standard": "استاندارد (۳ مرحله)", "deep": "عمیق محله‌ای (۴ مرحله)"}
         return leads, {

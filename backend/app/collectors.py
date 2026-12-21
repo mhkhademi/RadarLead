@@ -93,9 +93,16 @@ async def _web_search_items(
     settings: dict[str, Any],
     limit: int = 12,
 ) -> tuple[list[dict[str, str]], str]:
-    """Search via Serper (with retry) -> Google CSE -> DuckDuckGo HTML public fallback."""
+    """Search via Serper (with 24h SQLite cache & retry) -> Google CSE -> DuckDuckGo HTML fallback."""
+    import hashlib
+    from .database import get_cache, set_cache
+
     serper_key = (settings.get("serper_api_key") or "").strip()
     if serper_key:
+        ck = "serper:" + hashlib.sha1(f"{query.strip().lower()}|{limit}".encode("utf-8")).hexdigest()[:24]
+        cached = get_cache(ck, ttl_sec=86400)
+        if isinstance(cached, list):
+            return cached, "serper_cache"
         for attempt in range(2):
             try:
                 r = await client.post(
@@ -127,6 +134,8 @@ async def _web_search_items(
                                 "is_place": True,
                             }
                         )
+                    if out:
+                        set_cache(ck, out)
                     return out, "serper"
                 if r.status_code in (429, 500, 502, 503, 504) and attempt == 0:
                     await asyncio.sleep(1.0)
@@ -574,6 +583,7 @@ async def collect_google_serp(
         }
     note_map = {
         "serper": "گوگل + استخراج تکی از صفحات لیست (Serper API)",
+        "serper_cache": "گوگل + استخراج تکی (از کش ۲۴ ساعته — بدون مصرف اعتبار)",
         "google_cse": "گوگل + استخراج تکی (Custom Search API)",
         "ddg_html": "جستجوی وب عمومی + استخراج تکی از صفحات لیست",
     }

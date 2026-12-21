@@ -40,6 +40,16 @@ SOURCE_LABELS = {
     "sheypoor": "شیپور",
 }
 
+_cancelled_jobs: set[str] = set()
+
+
+def request_cancel_job(job_id: str) -> None:
+    _cancelled_jobs.add(job_id)
+
+
+def _is_cancelled(job_id: str) -> bool:
+    return job_id in _cancelled_jobs
+
 
 async def run_discovery_job(
     job_id: str,
@@ -132,6 +142,29 @@ async def run_discovery_job(
                     found, meta = [], {"status": "error", "count": 0, "note": f"خطا: {str(exc)[:80]}"}
 
                 raw_leads.extend(found)
+                # Automatic 1-time retry for transient errors with 0 leads
+                if meta.get("status") == "error" and not found and not _is_cancelled(job_id):
+                    source_statuses[src_id] = {
+                        "label": SOURCE_LABELS.get(src_id, src_id),
+                        "status": "running",
+                        "count": 0,
+                        "note": "تلاش مجدد خودکار...",
+                    }
+                    update_job(job_id, source_statuses=source_statuses)
+                    await asyncio.sleep(1.0)
+                    try:
+                        if src_id == "maps_osm":
+                            found, meta = await collect_maps_osm(client, query, city, settings)
+                        elif src_id == "google_serp":
+                            found, meta = await collect_google_serp(client, keywords, negatives, city, settings)
+                        elif src_id == "ai_search":
+                            found, meta = await collect_ai_web_search(
+                                query, city, settings, limit=ai_limit, scan_depth=depth
+                            )
+                        raw_leads.extend(found)
+                    except Exception:
+                        pass
+
                 source_statuses[src_id] = {
                     "label": SOURCE_LABELS.get(src_id, src_id),
                     **meta,
@@ -161,9 +194,27 @@ async def run_discovery_job(
                 s for s in sources if s not in ordered_priority
             ]
             for idx, s in enumerate(ordered_sources):
+                if _is_cancelled(job_id):
+                    break
                 await _run_source(s)
-                if idx < len(ordered_sources) - 1:
+                if idx < len(ordered_sources) - 1 and not _is_cancelled(job_id):
                     await asyncio.sleep(0.5)
+
+            if _is_cancelled(job_id):
+                partial = deduplicate_and_score(raw_leads, city=city)
+                for lead in partial:
+                    lead["score"] = compute_score(lead)
+                replace_job_leads(job_id, partial)
+                _cancelled_jobs.discard(job_id)
+                update_job(
+                    job_id,
+                    status="cancelled",
+                    raw_count=len(raw_leads),
+                    merged_count=len(partial),
+                    source_statuses=source_statuses,
+                    completed_at=datetime.now(timezone.utc).isoformat(),
+                )
+                return
 
             # 3. Deduplicate & merge
             update_job(job_id, progress=76, raw_count=len(raw_leads))
