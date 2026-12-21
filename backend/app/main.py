@@ -1,0 +1,270 @@
+"""FastAPI entry point for Radar Lead."""
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .database import (
+    add_custom_vertical_source,
+    create_job,
+    delete_custom_vertical_source,
+    delete_job,
+    get_db_health,
+    get_job,
+    get_job_leads,
+    get_settings,
+    init_db,
+    list_custom_vertical_sources,
+    list_jobs,
+    optimize_db,
+    update_lead,
+    update_settings,
+)
+from .exporter import build_csv_bytes, build_excel_bytes
+from .runner import SOURCE_LABELS, run_discovery_job
+from .vertical_registry import GENERAL_DIRECTORIES, VERTICAL_REGISTRY
+
+init_db()
+
+app = FastAPI(title="Radar Lead API", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class CreateJobRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=120)
+    city: str = Field(..., min_length=2, max_length=80)
+    sources: list[str] = Field(
+        default_factory=lambda: [
+            "ai_search",
+            "maps_osm",
+            "google_serp",
+            "vertical_sites",
+            "directories",
+            "divar",
+            "sheypoor",
+        ]
+    )
+    custom_domains: list[str] = Field(default_factory=list)
+
+
+class UpdateLeadRequest(BaseModel):
+    lead_status: str | None = None
+    notes: str | None = None
+
+
+class AddVerticalSourceRequest(BaseModel):
+    vertical_key: str = Field(..., min_length=1, max_length=60)
+    vertical_label: str = Field(..., min_length=1, max_length=60)
+    domain: str = Field(..., min_length=3, max_length=120)
+    site_name: str = Field(..., min_length=1, max_length=80)
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {"ok": True, "service": "radar-lead"}
+
+
+@app.get("/api/db/health")
+def db_health() -> dict[str, Any]:
+    return get_db_health()
+
+
+@app.post("/api/db/optimize")
+def db_optimize() -> dict[str, Any]:
+    return optimize_db()
+
+
+@app.get("/api/meta")
+def meta() -> dict[str, Any]:
+    return {
+        "sources": [
+            {"id": k, "label": v}
+            for k, v in SOURCE_LABELS.items()
+        ],
+        "vertical_registry": VERTICAL_REGISTRY,
+        "general_directories": GENERAL_DIRECTORIES,
+        "custom_vertical_sources": list_custom_vertical_sources(),
+    }
+
+
+@app.post("/api/jobs")
+def create_and_start_job(req: CreateJobRequest, bg: BackgroundTasks) -> dict[str, Any]:
+    job_id = str(uuid.uuid4())
+    valid_sources = [s for s in req.sources if s in SOURCE_LABELS]
+    if not valid_sources:
+        valid_sources = ["maps_osm", "google_serp", "vertical_sites"]
+
+    create_job(
+        {
+            "id": job_id,
+            "query": req.query.strip(),
+            "city": req.city.strip(),
+            "sources": valid_sources,
+            "custom_domains": [d.strip() for d in req.custom_domains if d.strip()],
+            "status": "queued",
+            "progress": 0,
+        }
+    )
+
+    bg.add_task(
+        asyncio.run,
+        run_discovery_job(
+            job_id=job_id,
+            query=req.query.strip(),
+            city=req.city.strip(),
+            sources=valid_sources,
+            custom_domains=[d.strip() for d in req.custom_domains if d.strip()],
+        ),
+    )
+    return get_job(job_id) or {"id": job_id}
+
+
+@app.get("/api/jobs")
+def api_list_jobs() -> list[dict[str, Any]]:
+    return list_jobs(limit=60)
+
+
+@app.get("/api/jobs/{job_id}")
+def api_get_job(job_id: str) -> dict[str, Any]:
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
+@app.delete("/api/jobs/{job_id}")
+def api_delete_job(job_id: str) -> dict[str, Any]:
+    ok = delete_job(job_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"deleted": True}
+
+
+@app.get("/api/jobs/{job_id}/stream")
+async def stream_job_progress(job_id: str):
+    async def event_gen():
+        last_payload = ""
+        for _ in range(240):
+            job = get_job(job_id)
+            if not job:
+                yield f"data: {json.dumps({'error': 'not_found'}, ensure_ascii=False)}\n\n"
+                break
+            payload = json.dumps(job, ensure_ascii=False)
+            if payload != last_payload:
+                yield f"data: {payload}\n\n"
+                last_payload = payload
+            if job.get("status") in ("completed", "failed"):
+                break
+            await asyncio.sleep(0.8)
+
+    return StreamingResponse(
+        event_gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/jobs/{job_id}/leads")
+def api_get_leads(job_id: str) -> dict[str, Any]:
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    leads = get_job_leads(job_id)
+    return {"job": job, "leads": leads}
+
+
+@app.patch("/api/leads/{lead_id}")
+def api_update_lead(lead_id: str, req: UpdateLeadRequest) -> dict[str, Any]:
+    updated = update_lead(lead_id, lead_status=req.lead_status, notes=req.notes)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return updated
+
+
+@app.get("/api/jobs/{job_id}/export/excel")
+def export_excel(job_id: str):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    leads = get_job_leads(job_id)
+    content = build_excel_bytes(job, leads)
+    filename = f"radar-lead-{job_id[:8]}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/jobs/{job_id}/export/csv")
+def export_csv(job_id: str):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    leads = get_job_leads(job_id)
+    content = build_csv_bytes(leads)
+    filename = f"radar-lead-{job_id[:8]}.csv"
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/settings")
+def api_get_settings() -> dict[str, Any]:
+    return get_settings(mask_secrets=True)
+
+
+@app.put("/api/settings")
+def api_update_settings(updates: dict[str, Any]) -> dict[str, Any]:
+    return update_settings(updates)
+
+
+@app.post("/api/vertical-sources")
+def api_add_vertical(req: AddVerticalSourceRequest) -> dict[str, Any]:
+    return add_custom_vertical_source(
+        req.vertical_key, req.vertical_label, req.domain, req.site_name
+    )
+
+
+@app.delete("/api/vertical-sources/{source_id}")
+def api_delete_vertical(source_id: int) -> dict[str, Any]:
+    ok = delete_custom_vertical_source(source_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}
+
+
+# Serve built frontend in production
+DIST_DIR = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if DIST_DIR.exists():
+    app.mount("/assets", StaticFiles(directory=str(DIST_DIR / "assets")), name="assets")
+
+    @app.get("/{full_path:path}")
+    def serve_spa(full_path: str):
+        target = DIST_DIR / full_path
+        if full_path and target.exists() and target.is_file():
+            return FileResponse(str(target))
+        return FileResponse(str(DIST_DIR / "index.html"))

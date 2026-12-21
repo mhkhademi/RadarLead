@@ -1,0 +1,205 @@
+"""Background job orchestrator running collectors concurrently with live status updates."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+from .ai_helper import collect_ai_web_search, curate_leads_with_llm, expand_query_and_domains
+from .collectors import (
+    COMMON_HEADERS,
+    collect_classifieds,
+    collect_directories,
+    collect_google_serp,
+    collect_maps_neshan,
+    collect_maps_osm,
+    collect_vertical_sites,
+    enrich_leads_deep,
+)
+from .database import (
+    get_previous_fingerprints,
+    get_settings,
+    list_custom_vertical_sources,
+    replace_job_leads,
+    update_job,
+)
+from .dedup import compute_score, deduplicate_and_score
+from .vertical_registry import match_vertical_sites
+
+SOURCE_LABELS = {
+    "ai_search": "جستجوی هوشمند AI",
+    "maps_osm": "نقشه OpenStreetMap",
+    "maps_neshan": "نقشه نشان",
+    "google_serp": "جستجوی گوگل/وب",
+    "vertical_sites": "مراجع تخصصی صنف",
+    "directories": "دایرکتوری‌های عمومی",
+    "divar": "دیوار",
+    "sheypoor": "شیپور",
+}
+
+
+async def run_discovery_job(
+    job_id: str,
+    query: str,
+    city: str,
+    sources: list[str],
+    custom_domains: list[str] | None = None,
+) -> None:
+    settings = get_settings(mask_secrets=False)
+    timeout_sec = float(settings.get("request_timeout_sec", 18))
+
+    source_statuses: dict[str, dict[str, Any]] = {
+        s: {"label": SOURCE_LABELS.get(s, s), "status": "pending", "count": 0, "note": "در صف انتظار..."}
+        for s in sources
+    }
+    update_job(job_id, status="running", progress=5, source_statuses=source_statuses)
+
+    try:
+        # 1. Expand keywords & detect vertical reference sites
+        expansion = await expand_query_and_domains(query, city, settings)
+        keywords = expansion["keywords"]
+        negatives = expansion["negative_keywords"]
+        ai_domains = expansion["suggested_domains"]
+
+        custom_v = list_custom_vertical_sources()
+        vertical_label, vertical_sites = match_vertical_sites(
+            query=query,
+            custom_sources=custom_v,
+            ai_suggested=ai_domains,
+            extra_domains=custom_domains or [],
+        )
+
+        update_job(
+            job_id,
+            expanded_keywords=keywords,
+            negative_keywords=negatives,
+            progress=15,
+        )
+
+        # 2. Run selected collectors concurrently
+        raw_leads: list[dict[str, Any]] = []
+        completed_count = 0
+        total_sources = max(1, len(sources))
+
+        async with httpx.AsyncClient(
+            headers=COMMON_HEADERS,
+            timeout=httpx.Timeout(timeout_sec, connect=10.0),
+            follow_redirects=True,
+        ) as client:
+
+            async def _run_source(src_id: str) -> None:
+                nonlocal completed_count
+                source_statuses[src_id]["status"] = "running"
+                source_statuses[src_id]["note"] = "در حال جستجو..."
+                update_job(job_id, source_statuses=source_statuses)
+
+                try:
+                    if src_id == "ai_search":
+                        found, meta = await collect_ai_web_search(query, city, settings, limit=25)
+                    elif src_id == "maps_osm":
+                        found, meta = await collect_maps_osm(client, query, city, settings)
+                    elif src_id == "maps_neshan":
+                        found, meta = await collect_maps_neshan(client, query, city, settings)
+                    elif src_id == "google_serp":
+                        found, meta = await collect_google_serp(client, keywords, negatives, city, settings)
+                    elif src_id == "vertical_sites":
+                        found, meta = await collect_vertical_sites(
+                            client, query, city, vertical_label, vertical_sites, negatives, settings
+                        )
+                    elif src_id == "directories":
+                        found, meta = await collect_directories(client, query, city, negatives, settings)
+                    elif src_id == "divar":
+                        found, meta = await collect_classifieds(
+                            client, "divar", "divar.ir", "دیوار", query, city, negatives, settings
+                        )
+                    elif src_id == "sheypoor":
+                        found, meta = await collect_classifieds(
+                            client, "sheypoor", "sheypoor.com", "شیپور", query, city, negatives, settings
+                        )
+                    else:
+                        found, meta = [], {"status": "skipped", "count": 0, "note": "منبع ناشناخته"}
+                except Exception as exc:
+                    found, meta = [], {"status": "error", "count": 0, "note": f"خطا: {str(exc)[:80]}"}
+
+                raw_leads.extend(found)
+                source_statuses[src_id] = {
+                    "label": SOURCE_LABELS.get(src_id, src_id),
+                    **meta,
+                }
+                completed_count += 1
+                prog = 15 + int((completed_count / total_sources) * 55)
+                update_job(
+                    job_id,
+                    progress=prog,
+                    raw_count=len(raw_leads),
+                    source_statuses=source_statuses,
+                )
+
+            # Run collectors in an ORDERED, rate-limit-friendly pipeline:
+            # 1) Maps -> 2) Google & Directories & Verticals -> 3) Divar & Sheypoor -> 4) Deep AI Search last
+            ordered_priority = [
+                "maps_osm",
+                "maps_neshan",
+                "google_serp",
+                "vertical_sites",
+                "directories",
+                "divar",
+                "sheypoor",
+                "ai_search",
+            ]
+            ordered_sources = [s for s in ordered_priority if s in sources] + [
+                s for s in sources if s not in ordered_priority
+            ]
+            for idx, s in enumerate(ordered_sources):
+                await _run_source(s)
+                if idx < len(ordered_sources) - 1:
+                    await asyncio.sleep(0.5)
+
+            # 3. Deduplicate & merge
+            update_job(job_id, progress=76, raw_count=len(raw_leads))
+            merged = deduplicate_and_score(raw_leads, city=city)
+
+            # 4. Deep page enrichment (extract missing phones/socials & check website liveness)
+            update_job(job_id, progress=85, merged_count=len(merged))
+            await enrich_leads_deep(client, merged, city=city, settings=settings)
+
+            # Recompute scores after enrichment
+            for lead in merged:
+                lead["score"] = compute_score(lead)
+
+            # Universal AI Gatekeeper: filter out irrelevant/footer/article/wrong-industry noise for ANY query
+            update_job(job_id, progress=92)
+            merged = await curate_leads_with_llm(merged, query=query, city=city, settings=settings)
+
+            merged.sort(key=lambda x: (x["score"], len(x.get("sources") or []), len(x.get("mobiles") or [])), reverse=True)
+
+            # 5. Diff mode against previous runs of same query+city
+            prev_fps = get_previous_fingerprints(query, city, exclude_job_id=job_id)
+            new_count = 0
+            if prev_fps:
+                for lead in merged:
+                    if lead.get("fingerprint") and lead["fingerprint"] not in prev_fps:
+                        lead["is_new_in_diff"] = True
+                        new_count += 1
+
+            replace_job_leads(job_id, merged)
+
+        update_job(
+            job_id,
+            status="completed",
+            progress=100,
+            raw_count=len(raw_leads),
+            merged_count=len(merged),
+            new_since_last=new_count,
+            source_statuses=source_statuses,
+            completed_at=datetime.now(timezone.utc).isoformat(),
+        )
+    except Exception as exc:
+        update_job(
+            job_id,
+            status="failed",
+            error_message=str(exc)[:300],
+            source_statuses=source_statuses,
+        )

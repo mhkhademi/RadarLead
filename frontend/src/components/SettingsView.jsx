@@ -1,0 +1,259 @@
+import React, { useEffect, useState } from 'react'
+import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2 } from 'lucide-react'
+import { apiDelete, apiGet, apiPost, apiPut } from '../api'
+
+export default function SettingsView() {
+  const [settings, setSettings] = useState(null)
+  const [customVerticals, setCustomVerticals] = useState([])
+  const [saved, setSaved] = useState(false)
+  const [newV, setNewV] = useState({ vertical_key: '', vertical_label: '', domain: '', site_name: '' })
+
+  useEffect(() => {
+    apiGet('/settings').then(setSettings).catch(() => {})
+    apiGet('/meta').then((m) => setCustomVerticals(m.custom_vertical_sources || [])).catch(() => {})
+  }, [])
+
+  if (!settings) {
+    return <div className="p-8 text-center text-slate-400 text-sm">در حال بارگذاری تنظیمات...</div>
+  }
+
+  const updateField = (k, v) => setSettings((prev) => ({ ...prev, [k]: v }))
+
+  const handleSave = async () => {
+    const res = await apiPut('/settings', settings)
+    setSettings(res)
+    setSaved(true)
+    setTimeout(() => setSaved(false), 2500)
+  }
+
+  const handleAddVertical = async (e) => {
+    e.preventDefault()
+    if (!newV.domain || !newV.site_name) return
+    const added = await apiPost('/vertical-sources', {
+      vertical_key: newV.vertical_key || newV.vertical_label || 'عمومی',
+      vertical_label: newV.vertical_label || newV.vertical_key || 'سایر',
+      domain: newV.domain,
+      site_name: newV.site_name,
+    })
+    setCustomVerticals((prev) => [added, ...prev])
+    setNewV({ vertical_key: '', vertical_label: '', domain: '', site_name: '' })
+  }
+
+  const handleDeleteVertical = async (id) => {
+    await apiDelete(`/vertical-sources/${id}`)
+    setCustomVerticals((prev) => prev.filter((x) => x.id !== id))
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6 pb-16">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">تنظیمات کلیدهای API و منابع</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            کلیدها فقط به‌صورت محلی روی سیستم خودت ذخیره می‌شوند. حتی بدون کلید هم بخش‌های رایگان کار می‌کنند.
+          </p>
+        </div>
+        <button
+          onClick={handleSave}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition shadow-lg shadow-indigo-600/20"
+        >
+          {saved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+          {saved ? 'ذخیره شد' : 'ذخیره تنظیمات'}
+        </button>
+      </div>
+
+      {/* AI Settings */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-indigo-400 font-bold text-sm">
+          <KeyRound className="w-4 h-4" /> هوش مصنوعی (گسترش کلمات کلیدی و تشخیص مراجع صنفی)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">سرویس‌دهنده</span>
+            <select
+              value={settings.llm_provider || 'gemini'}
+              onChange={(e) => updateField('llm_provider', e.target.value)}
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            >
+              <option value="gemini">Google Gemini (پیشنهادی: gemini-2.5-flash)</option>
+              <option value="openai">OpenAI (gpt-4o-mini)</option>
+              <option value="openai_compatible">سازگار با OpenAI (AvalAI / OpenRouter / GapGPT)</option>
+              <option value="none">غیرفعال (فقط منطق داخلی بدون API)</option>
+            </select>
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">نام مدل</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={settings.llm_model || ''}
+              onChange={(e) => updateField('llm_model', e.target.value)}
+              placeholder="gemini-2.5-flash"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              API Key {settings.llm_api_key_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.llm_api_key || ''}
+              onChange={(e) => updateField('llm_api_key', e.target.value)}
+              placeholder="AIza... یا sk-..."
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">Base URL (فقط برای OpenRouter / AvalAI)</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={settings.llm_base_url || ''}
+              onChange={(e) => updateField('llm_base_url', e.target.value)}
+              placeholder="https://api.avalai.ir/v1"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Search & Maps Keys */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+          <Globe className="w-4 h-4" /> جستجوی گوگل و نقشه‌ها (اختیاری برای پایداری و سرعت بالاتر)
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Serper API Key (گوگل) {settings.serper_api_key_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.serper_api_key || ''}
+              onChange={(e) => updateField('serper_api_key', e.target.value)}
+              placeholder="کلید serper.dev"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Neshan API Key (نقشه نشان) {settings.neshan_api_key_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.neshan_api_key || ''}
+              onChange={(e) => updateField('neshan_api_key', e.target.value)}
+              placeholder="کلید platform.neshan.org"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Divar / Sheypoor local session */}
+      <section className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
+          <ShieldCheck className="w-4 h-4" /> نشست محلی دیوار و شیپور (استفاده از سشن مرورگر خودت)
+        </div>
+        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          برای اینکه برنامه موقع بررسی صفحات دیوار و شیپور از حساب خودت استفاده کنه، فقط یک‌بار داخل مرورگر خودت وارد شو، کلید{' '}
+          <span dir="ltr" className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono">F12 → Network</span>{' '}
+          رو بزن، روی یکی از درخواست‌ها کلیک کن و مقدار هدر{' '}
+          <span dir="ltr" className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 font-mono">Cookie</span>{' '}
+          رو اینجا جایگذاری کن. این مقدار فقط روی کامپیوتر خودت ذخیره می‌شه.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Cookie دیوار {settings.divar_cookie_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.divar_cookie || ''}
+              onChange={(e) => updateField('divar_cookie', e.target.value)}
+              placeholder="token=...; city=..."
+              className="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Cookie شیپور {settings.sheypoor_cookie_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.sheypoor_cookie || ''}
+              onChange={(e) => updateField('sheypoor_cookie', e.target.value)}
+              placeholder="session=...; ..."
+              className="w-full rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-xs"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Custom Vertical Sources */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <h3 className="text-sm font-bold text-purple-400">افزودن سایت مرجع صنفی دلخواه</h3>
+        <form onSubmit={handleAddVertical} className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <input
+            type="text"
+            value={newV.vertical_key}
+            onChange={(e) => setNewV((p) => ({ ...p, vertical_key: e.target.value, vertical_label: e.target.value }))}
+            placeholder="صنف (مثلاً: وکیل)"
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          />
+          <input
+            type="text"
+            value={newV.site_name}
+            onChange={(e) => setNewV((p) => ({ ...p, site_name: e.target.value }))}
+            placeholder="نام سایت (مثلاً: وکیل‌آنلاین)"
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          />
+          <input
+            type="text"
+            dir="ltr"
+            value={newV.domain}
+            onChange={(e) => setNewV((p) => ({ ...p, domain: e.target.value }))}
+            placeholder="example.ir"
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          />
+          <button
+            type="submit"
+            className="flex items-center justify-center gap-1 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium py-2 transition"
+          >
+            <Plus className="w-3.5 h-3.5" /> افزودن مرجع
+          </button>
+        </form>
+        {customVerticals.length > 0 && (
+          <div className="space-y-1.5 pt-2">
+            {customVerticals.map((cv) => (
+              <div
+                key={cv.id}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+              >
+                <div>
+                  <span className="font-bold text-slate-800 dark:text-slate-100">{cv.site_name}</span>
+                  <span className="mx-2 text-slate-400">•</span>
+                  <span className="text-purple-400">{cv.vertical_label}</span>
+                  <span className="mx-2 text-slate-400">•</span>
+                  <span dir="ltr" className="text-slate-400">{cv.domain}</span>
+                </div>
+                <button
+                  onClick={() => handleDeleteVertical(cv.id)}
+                  className="text-rose-400 hover:text-rose-300 p-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
