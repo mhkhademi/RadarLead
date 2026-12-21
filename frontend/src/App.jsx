@@ -27,6 +27,9 @@ import {
   Building2,
   Zap,
   Phone,
+  Flame,
+  Users,
+  RefreshCw,
   Stethoscope,
   Scale,
   Scissors,
@@ -41,6 +44,7 @@ import {
   apiPost,
   formatFaNum,
   formatPhone,
+  isHotProspect,
   LEAD_STATUS_META,
   scoreColor,
   SOURCE_META,
@@ -49,6 +53,7 @@ import LeadMap from './components/LeadMap'
 import LeadDrawer from './components/LeadDrawer'
 import SettingsView from './components/SettingsView'
 import RadarPulse from './components/RadarPulse'
+import CrmView from './components/CrmView'
 
 const DEFAULT_SOURCES = [
   'ai_search',
@@ -107,9 +112,12 @@ export default function App() {
   const [onlyMobile, setOnlyMobile] = useState(false)
   const [onlyNoSite, setOnlyNoSite] = useState(false)
   const [onlyIG, setOnlyIG] = useState(false)
+  const [onlyHot, setOnlyHot] = useState(false)
   const [onlyNew, setOnlyNew] = useState(false)
   const [minScore, setMinScore] = useState(0)
   const [sourceFilter, setSourceFilter] = useState('all')
+  const [crmCount, setCrmCount] = useState(0)
+  const [crmRefresh, setCrmRefresh] = useState(0)
 
   const esRef = useRef(null)
 
@@ -119,6 +127,9 @@ export default function App() {
 
   const loadJobs = () => {
     apiGet('/jobs').then(setJobs).catch(() => {})
+    apiGet('/crm/leads?status=all')
+      .then((d) => setCrmCount(d?.counts?.total || 0))
+      .catch(() => {})
   }
 
   useEffect(() => {
@@ -201,6 +212,24 @@ export default function App() {
     const updated = await apiPatch(`/leads/${leadId}`, payload)
     setLeads((prev) => prev.map((l) => (l.id === leadId ? updated : l)))
     setSelectedLead(updated)
+    setCrmRefresh((x) => x + 1)
+    apiGet('/crm/leads?status=all')
+      .then((d) => setCrmCount(d?.counts?.total || 0))
+      .catch(() => {})
+  }
+
+  const handleRescan = async (jobId) => {
+    setErrorMsg('')
+    setTab('discover')
+    setLeads([])
+    try {
+      const job = await apiPost(`/jobs/${jobId}/rescan`, {})
+      setActiveJob(job)
+      subscribeJob(job.id)
+      loadJobs()
+    } catch {
+      setErrorMsg('خطا در شروع اسکن مجدد.')
+    }
   }
 
   const handleDeleteJob = async (jobId) => {
@@ -213,7 +242,8 @@ export default function App() {
   }
 
   const filteredLeads = useMemo(() => {
-    return leads.filter((l) => {
+    const list = leads.filter((l) => {
+      if (onlyHot && !isHotProspect(l)) return false
       if (onlyMobile && (!l.mobiles || l.mobiles.length === 0)) return false
       if (onlyNoSite && l.website) return false
       if (onlyIG && !l.instagram) return false
@@ -227,14 +257,22 @@ export default function App() {
       }
       return true
     })
-  }, [leads, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, filterText])
+    // Float Hot Prospects to top, then sort by score desc
+    return [...list].sort((a, b) => {
+      const ha = isHotProspect(a) ? 1 : 0
+      const hb = isHotProspect(b) ? 1 : 0
+      if (hb !== ha) return hb - ha
+      return Number(b.score || 0) - Number(a.score || 0)
+    })
+  }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, filterText])
 
   const stats = useMemo(() => {
     const withMobile = leads.filter((l) => l.mobiles?.length > 0).length
     const withoutSite = leads.filter((l) => !l.website).length
+    const hotCount = leads.filter((l) => isHotProspect(l)).length
     const withIG = leads.filter((l) => l.instagram).length
     const highScore = leads.filter((l) => l.score >= 70).length
-    return { withMobile, withoutSite, withIG, highScore }
+    return { withMobile, withoutSite, hotCount, withIG, highScore }
   }, [leads])
 
   const isScanning = activeJob && (activeJob.status === 'running' || activeJob.status === 'queued')
@@ -287,6 +325,16 @@ export default function App() {
               <History className="w-3.5 h-3.5" /> تاریخچه ({formatFaNum(jobs.length)})
             </button>
             <button
+              onClick={() => setTab('crm')}
+              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition ${
+                tab === 'crm'
+                  ? 'bg-gradient-to-l from-indigo-600 to-purple-600 text-white shadow-md shadow-indigo-500/25'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" /> پیگیری ({formatFaNum(crmCount)})
+            </button>
+            <button
               onClick={() => setTab('settings')}
               className={`flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-bold transition ${
                 tab === 'settings'
@@ -310,6 +358,10 @@ export default function App() {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-7 space-y-6">
         {tab === 'settings' && <SettingsView />}
+
+        {tab === 'crm' && (
+          <CrmView onSelectLead={setSelectedLead} refreshToken={crmRefresh} />
+        )}
 
         {tab === 'history' && (
           <div className="space-y-4">
@@ -349,12 +401,21 @@ export default function App() {
                         </span>
                       )}
                     </div>
-                    <button
-                      onClick={() => openJob(j.id)}
-                      className="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
-                    >
-                      مشاهده نتایج <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => openJob(j.id)}
+                        className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-xs font-bold transition flex items-center justify-center gap-1.5"
+                      >
+                        مشاهده نتایج <ArrowLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleRescan(j.id)}
+                        className="px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-600 text-emerald-400 hover:text-white border border-emerald-500/30 text-xs font-bold transition flex items-center justify-center gap-1"
+                        title="اسکن مجدد برای کشف لیدهای جدید"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> مجدد
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -492,6 +553,15 @@ export default function App() {
                     <span className="text-sm font-extrabold text-indigo-400 ml-1">
                       {formatFaNum(activeJob.progress)}٪
                     </span>
+                    {!isScanning && (
+                      <button
+                        onClick={() => handleRescan(activeJob.id)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-xs font-bold transition"
+                        title="اسکن مجدد این شهر برای کشف لیدهای جدید"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" /> اسکن مجدد
+                      </button>
+                    )}
                     {leads.length > 0 && (
                       <>
                         <a
@@ -669,8 +739,8 @@ export default function App() {
                 {[
                   { label: 'کل لیدهای یکتا', value: leads.length, color: 'text-slate-900 dark:text-white' },
                   { label: 'دارای شماره موبایل', value: stats.withMobile, color: 'text-emerald-400' },
-                  { label: 'بدون وب‌سایت (فرصت طلایی)', value: stats.withoutSite, color: 'text-amber-400' },
-                  { label: 'لیدهای داغ (امتیاز ۷۰+)', value: stats.highScore, color: 'text-indigo-400' },
+                  { label: '🔥 فرصت طلایی طراحی سایت', value: stats.hotCount, color: 'text-amber-400' },
+                  { label: 'بدون وب‌سایت', value: stats.withoutSite, color: 'text-indigo-400' },
                 ].map((k) => (
                   <div
                     key={k.label}
@@ -700,6 +770,16 @@ export default function App() {
                         className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 pr-8 pl-3 py-1.5 text-xs w-52"
                       />
                     </div>
+                    <button
+                      onClick={() => setOnlyHot((v) => !v)}
+                      className={`text-xs px-3 py-1.5 rounded-full border font-bold transition inline-flex items-center gap-1 ${
+                        onlyHot
+                          ? 'bg-gradient-to-l from-amber-500 to-rose-500 text-white border-amber-400 shadow'
+                          : 'border-amber-500/40 text-amber-400 hover:bg-amber-500/10'
+                      }`}
+                    >
+                      <Flame className="w-3.5 h-3.5" /> فرصت طلایی ({formatFaNum(stats.hotCount)})
+                    </button>
                     <button
                       onClick={() => setOnlyMobile((v) => !v)}
                       className={`text-xs px-3 py-1.5 rounded-full border font-medium transition ${
@@ -794,7 +874,14 @@ export default function App() {
                         className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card p-5 space-y-3 hover:border-indigo-500/60 hover:-translate-y-0.5 cursor-pointer transition"
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <h4 className="font-bold text-sm leading-snug line-clamp-2">{lead.name}</h4>
+                          <div className="min-w-0 space-y-1">
+                            <h4 className="font-bold text-sm leading-snug line-clamp-2">{lead.name}</h4>
+                            {isHotProspect(lead) && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                <Flame className="w-3 h-3" /> فرصت طلایی
+                              </span>
+                            )}
+                          </div>
                           <span className={`text-xs font-bold px-2.5 py-1 rounded-full border shrink-0 ${scoreColor(lead.score)}`}>
                             {formatFaNum(lead.score)}
                           </span>
@@ -857,11 +944,18 @@ export default function App() {
                               <div className="font-bold text-slate-900 dark:text-white truncate">
                                 {lead.name}
                               </div>
-                              {lead.is_new_in_diff && (
-                                <span className="inline-block mt-1 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">
-                                  جدید
-                                </span>
-                              )}
+                              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                {isHotProspect(lead) && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500/20 to-rose-500/15 text-amber-400 border border-amber-500/35">
+                                    <Flame className="w-3 h-3" /> فرصت طلایی
+                                  </span>
+                                )}
+                                {lead.is_new_in_diff && (
+                                  <span className="inline-block text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">
+                                    جدید
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="py-3.5 px-3 text-center">
                               <span

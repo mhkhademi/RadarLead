@@ -13,14 +13,17 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .ai_helper import generate_outreach_message
 from .database import (
     add_custom_vertical_source,
     create_job,
     delete_custom_vertical_source,
     delete_job,
+    get_crm_leads,
     get_db_health,
     get_job,
     get_job_leads,
+    get_lead_by_id,
     get_settings,
     init_db,
     list_custom_vertical_sources,
@@ -71,6 +74,11 @@ class CreateJobRequest(BaseModel):
 class UpdateLeadRequest(BaseModel):
     lead_status: str | None = None
     notes: str | None = None
+
+
+class OutreachRequest(BaseModel):
+    channel: str = Field(default="whatsapp")  # whatsapp | sms | instagram
+    offer: str = Field(default="طراحی وب‌سایت حرفه‌ای و اختصاصی")
 
 
 class AddVerticalSourceRequest(BaseModel):
@@ -200,6 +208,55 @@ def api_update_lead(lead_id: str, req: UpdateLeadRequest) -> dict[str, Any]:
     if not updated:
         raise HTTPException(status_code=404, detail="Lead not found")
     return updated
+
+
+@app.post("/api/leads/{lead_id}/outreach")
+async def api_generate_outreach(lead_id: str, req: OutreachRequest) -> dict[str, Any]:
+    lead = get_lead_by_id(lead_id)
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    settings = get_settings(mask_secrets=False)
+    return await generate_outreach_message(lead, req.channel, req.offer, settings)
+
+
+@app.get("/api/crm/leads")
+def api_crm_leads(status: str = "all") -> dict[str, Any]:
+    return get_crm_leads(status_filter=status)
+
+
+@app.post("/api/jobs/{job_id}/rescan")
+def api_rescan_job(job_id: str, bg: BackgroundTasks) -> dict[str, Any]:
+    old_job = get_job(job_id)
+    if not old_job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    new_job_id = str(uuid.uuid4())
+    valid_sources = [s for s in (old_job.get("sources") or []) if s in SOURCE_LABELS]
+    if not valid_sources:
+        valid_sources = ["ai_search", "maps_osm", "google_serp", "vertical_sites"]
+    custom_domains = old_job.get("custom_domains") or []
+
+    create_job(
+        {
+            "id": new_job_id,
+            "query": old_job["query"],
+            "city": old_job["city"],
+            "sources": valid_sources,
+            "custom_domains": custom_domains,
+            "status": "queued",
+            "progress": 0,
+        }
+    )
+    bg.add_task(
+        asyncio.run,
+        run_discovery_job(
+            job_id=new_job_id,
+            query=old_job["query"],
+            city=old_job["city"],
+            sources=valid_sources,
+            custom_domains=custom_domains,
+        ),
+    )
+    return get_job(new_job_id) or {"id": new_job_id}
 
 
 @app.get("/api/jobs/{job_id}/export/excel")

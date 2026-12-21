@@ -613,6 +613,71 @@ def get_job_leads(job_id: str) -> list[dict[str, Any]]:
     return [_row_to_lead(r) for r in rows]
 
 
+def get_lead_by_id(lead_id: str) -> dict[str, Any] | None:
+    with _lock:
+        conn = get_conn()
+        try:
+            row = conn.execute("SELECT * FROM leads WHERE id = ?", (lead_id,)).fetchone()
+        finally:
+            conn.close()
+    return _row_to_lead(row) if row else None
+
+
+def get_crm_leads(status_filter: str = "all") -> dict[str, Any]:
+    """Return all tracked leads (lead_status != 'new') across all jobs plus per-status counts."""
+    with _lock:
+        conn = get_conn()
+        try:
+            count_rows = conn.execute(
+                """
+                SELECT lead_status, COUNT(*) AS cnt
+                FROM leads
+                WHERE lead_status != 'new'
+                GROUP BY lead_status
+                """
+            ).fetchall()
+            counts = {r["lead_status"]: r["cnt"] for r in count_rows}
+
+            if status_filter and status_filter != "all" and status_filter in ALLOWED_LEAD_STATUSES:
+                rows = conn.execute(
+                    """
+                    SELECT l.*, j.query AS job_query, j.city AS job_city
+                    FROM leads l
+                    LEFT JOIN jobs j ON j.id = l.job_id
+                    WHERE l.lead_status = ?
+                    ORDER BY l.updated_at DESC
+                    """,
+                    (status_filter,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT l.*, j.query AS job_query, j.city AS job_city
+                    FROM leads l
+                    LEFT JOIN jobs j ON j.id = l.job_id
+                    WHERE l.lead_status != 'new'
+                    ORDER BY l.updated_at DESC
+                    """
+                ).fetchall()
+        finally:
+            conn.close()
+
+    items = []
+    for r in rows:
+        d = _row_to_lead(r)
+        items.append(d)
+    return {
+        "counts": {
+            "total": sum(counts.values()),
+            "contacted": counts.get("contacted", 0),
+            "followup": counts.get("followup", 0),
+            "won": counts.get("won", 0),
+            "irrelevant": counts.get("irrelevant", 0),
+        },
+        "leads": items,
+    }
+
+
 def update_lead(lead_id: str, lead_status: str | None = None, notes: str | None = None) -> dict[str, Any] | None:
     cols: list[str] = []
     vals: list[Any] = []

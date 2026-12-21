@@ -366,6 +366,84 @@ async def collect_ai_web_search(
             )
         return out
 
+
+async def generate_outreach_message(
+    lead: dict[str, Any],
+    channel: str,
+    offer: str,
+    settings: dict[str, Any],
+) -> dict[str, str]:
+    """Generate a natural, persuasive Persian outreach message tailored to the lead and channel."""
+    name = (lead.get("name") or "دوست عزیز").strip()
+    city = (lead.get("city") or "").strip()
+    category = (lead.get("category") or "کسب‌وکار شما").strip()
+    has_ig = bool(lead.get("instagram"))
+    has_site = bool(lead.get("website"))
+
+    offer_text = (offer or "طراحی وب‌سایت حرفه‌ای و اختصاصی").strip()
+    ch = (channel or "whatsapp").lower()
+    if ch not in ("whatsapp", "sms", "instagram"):
+        ch = "whatsapp"
+
+    # Smart offline Persian fallback
+    if not has_site and has_ig:
+        hook = f"پیج اینستاگرام {name} رو دیدم، کارتون خیلی تمیزه؛ اما دیدم هنوز وب‌سایت اختصاصی ندارین."
+    elif not has_site:
+        hook = f"اطلاعات {name} رو توی {city} دیدم؛ حیف بود که کسب‌وکاری به این خوبی هنوز وب‌سایت رسمی نداره."
+    else:
+        hook = f"سایت و حضور آنلاین {name} رو بررسی کردم و چند ایده خوب برای جذب مشتری بیشتر از گوگل به نظرم رسید."
+
+    if ch == "sms":
+        fallback = (
+            f"سلام وقت بخیر، {name} عزیز.\n"
+            f"برای حوزه {category} در {city} پیشنهاد {offer_text} داریم تا مستقیم از گوگل مشتری بگیرید.\n"
+            f"اگر مایل هستید نمونه‌کار بفرستم، همین‌جا یا توی واتساپ پیام بدید."
+        )
+    elif ch == "instagram":
+        fallback = (
+            f"سلام {name} عزیز ✨\n"
+            f"{hook}\n"
+            f"اگر دوست داشتید یک نمونه طراحی اولیه رایگان برای {category}تون بفرستم، بهم بگید!"
+        )
+    else:
+        fallback = (
+            f"سلام وقتتون بخیر، {name} عزیز 👋\n"
+            f"{hook}\n"
+            f"ما توی زمینه {offer_text} مخصوص {category} در {city} کار می‌کنیم تا علاوه بر اعتمادسازی، مستقیم از سرچ گوگل مشتری جدید جذب کنید.\n"
+            f"اگر مایل باشید چند نمونه‌کار واقعی و برآورد هزینه رو براتون ارسال کنم؟"
+        )
+
+    api_key = (settings.get("llm_api_key") or "").strip()
+    provider = (settings.get("llm_provider") or "none").lower()
+    if provider == "none" or not api_key:
+        return {"message": fallback, "source": "template"}
+
+    channel_rules = {
+        "whatsapp": "متن صمیمی، حرفه‌ای، کوتاه (حداکثر ۴ خط)، مناسب واتساپ، بدون اغراق تبلیغاتی.",
+        "sms": "متن بسیار کوتاه و مستقیم (حداکثر ۲۲۰ کاراکتر) مناسب پیامک، بدون ایموجی.",
+        "instagram": "متن دوستانه و کوتاه (۳ خط) مناسب دایرکت اینستاگرام.",
+    }[ch]
+
+    prompt = f"""یک پیام فروش بسیار طبیعی، محترمانه و متقاعدکننده به زبان فارسی بنویس.
+مشخصات لید:
+- نام: {name}
+- صنف: {category}
+- شهر: {city}
+- پیج اینستاگرام دارد؟ {"بله" if has_ig else "خیر"}
+- وب‌سایت شخصی دارد؟ {"بله" if has_site else "خیر (نقطه فروش اصلی ما!)"}
+- پیشنهاد ما: {offer_text}
+
+قوانین کانال ({ch}):
+{channel_rules}
+فقط JSON معتبر برگردان:
+{{"message": "متن نهایی پیام"}}"""
+
+    raw = await _call_llm(prompt, settings, timeout=22.0)
+    parsed = _extract_json_block(raw)
+    if parsed and isinstance(parsed.get("message"), str) and len(parsed["message"].strip()) >= 20:
+        return {"message": parsed["message"].strip(), "source": "ai"}
+    return {"message": fallback, "source": "template"}
+
     try:
         async with httpx.AsyncClient(timeout=90.0) as client:
             round_results = await asyncio.gather(

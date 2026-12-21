@@ -82,3 +82,16 @@ export function scoreColor(score) {
   if (score >= 45) return 'text-amber-400 bg-amber-500/15 border-amber-500/30'
   return 'text-slate-400 bg-slate-500/15 border-slate-500/30'
 }
+
+/**
+ * Hot Prospect for selling website design services:
+ * Has mobile number + NO personal website + (active Instagram OR solid score >= 45)
+ */
+export function isHotProspect(lead) {
+  if (!lead) return false
+  const hasMobile = Array.isArray(lead.mobiles) && lead.mobiles.length > 0
+  const noSite = !lead.website
+  const hasIg = Boolean(lead.instagram)
+  const score = Number(lead.score || 0)
+  return hasMobile && noSite && (hasIg || score >= 45)
+}

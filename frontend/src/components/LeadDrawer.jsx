@@ -12,8 +12,12 @@ import {
   Lock,
   Sparkles,
   Mail,
+  Flame,
+  Wand2,
+  Loader2,
+  Send,
 } from 'lucide-react'
-import { LEAD_STATUS_META, SOURCE_META, scoreColor } from '../api'
+import { apiPost, formatPhone, isHotProspect, LEAD_STATUS_META, SOURCE_META, scoreColor } from '../api'
 
 export default function LeadDrawer({ lead, onClose, onSave }) {
   const [status, setStatus] = useState(lead?.lead_status || 'new')
@@ -21,12 +25,23 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
   const [copied, setCopied] = useState('')
   const [saving, setSaving] = useState(false)
 
+  // AI Outreach state
+  const [channel, setChannel] = useState('whatsapp')
+  const [offer, setOffer] = useState('طراحی وب‌سایت حرفه‌ای و اختصاصی')
+  const [outreachText, setOutreachText] = useState('')
+  const [outreachSource, setOutreachSource] = useState('')
+  const [generating, setGenerating] = useState(false)
+
   useEffect(() => {
     setStatus(lead?.lead_status || 'new')
     setNotes(lead?.notes || '')
+    setOutreachText('')
+    setOutreachSource('')
   }, [lead?.id])
 
   if (!lead) return null
+
+  const hot = isHotProspect(lead)
 
   const copyText = (val, key) => {
     navigator.clipboard.writeText(val)
@@ -43,9 +58,25 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
     }
   }
 
+  const handleGenerateOutreach = async () => {
+    setGenerating(true)
+    try {
+      const res = await apiPost(`/leads/${lead.id}/outreach`, { channel, offer })
+      setOutreachText(res.message || '')
+      setOutreachSource(res.source || '')
+    } catch {
+      setOutreachText('خطا در ساخت پیام. دوباره تلاش کنید.')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
   const firstMobile = lead.mobiles?.[0]
-  const waHref =
-    lead.whatsapp || (firstMobile ? `https://wa.me/98${firstMobile.slice(1)}` : '')
+  const baseWa = lead.whatsapp || (firstMobile ? `https://wa.me/98${firstMobile.slice(1)}` : '')
+  const waHrefWithText =
+    baseWa && outreachText
+      ? `${baseWa}${baseWa.includes('?') ? '&' : '?'}text=${encodeURIComponent(outreachText)}`
+      : baseWa
 
   return (
     <div className="fixed inset-0 z-50 flex justify-start">
@@ -63,6 +94,11 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
               >
                 امتیاز: {lead.score} / ۱۰۰
               </span>
+              {hot && (
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-gradient-to-l from-amber-500/25 to-rose-500/20 text-amber-300 border border-amber-500/40 flex items-center gap-1">
+                  <Flame className="w-3.5 h-3.5 text-amber-400" /> فرصت طلایی طراحی سایت
+                </span>
+              )}
               {lead.is_new_in_diff && (
                 <span className="text-xs px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center gap-1">
                   <Sparkles className="w-3 h-3" /> لید جدید
@@ -92,7 +128,7 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
         </div>
 
         {/* Quick Actions */}
-        {(firstMobile || lead.landlines?.[0] || waHref || lead.instagram || lead.telegram) && (
+        {(firstMobile || lead.landlines?.[0] || baseWa || lead.instagram || lead.telegram) && (
           <div className="flex flex-wrap gap-2">
             {firstMobile && (
               <a
@@ -102,9 +138,9 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                 <Phone className="w-3.5 h-3.5" /> تماس با موبایل
               </a>
             )}
-            {waHref && (
+            {baseWa && (
               <a
-                href={waHref}
+                href={baseWa}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-500/30 text-xs font-medium transition"
@@ -146,8 +182,8 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                   key={m}
                   className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                 >
-                  <div className="flex items-center gap-2 text-sm font-medium text-emerald-500" dir="ltr">
-                    <Smartphone className="w-4 h-4" /> {m}
+                  <div className="flex items-center gap-2 text-sm font-bold text-emerald-400 tabular-nums" dir="ltr">
+                    <Smartphone className="w-4 h-4 shrink-0" /> {formatPhone(m)}
                   </div>
                   <button
                     onClick={() => copyText(m, m)}
@@ -168,10 +204,10 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                   key={l}
                   className="flex items-center justify-between px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
                 >
-                  <div className="flex items-center gap-2 text-sm font-medium text-blue-400" dir="ltr">
-                    <Phone className="w-4 h-4" /> {l}
+                  <div className="flex items-center gap-2 text-sm font-bold text-blue-400 tabular-nums" dir="ltr">
+                    <Phone className="w-4 h-4 shrink-0" /> {formatPhone(l)}
                     {lead.valid_city_landline && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-normal">
                         پیش‌شماره معتبر
                       </span>
                     )}
@@ -199,6 +235,87 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                 )}
               </div>
             )}
+        </section>
+
+        {/* AI Outreach Message Generator */}
+        <section className="rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-indigo-400 flex items-center gap-1.5">
+              <Wand2 className="w-4 h-4" /> پیام‌ساز هوشمند فروش
+            </h3>
+            {outreachSource && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300">
+                {outreachSource === 'ai' ? 'تولیدشده با AI' : 'قالب آماده'}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              ['whatsapp', 'واتساپ'],
+              ['sms', 'پیامک'],
+              ['instagram', 'دایرکت اینستاگرام'],
+            ].map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setChannel(k)}
+                className={`text-xs px-3 py-1.5 rounded-full border transition ${
+                  channel === k
+                    ? 'bg-indigo-600 text-white border-indigo-500 font-bold'
+                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-300'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={offer}
+            onChange={(e) => setOffer(e.target.value)}
+            placeholder="پیشنهاد تو (مثلاً: طراحی وب‌سایت حرفه‌ای و سئو)"
+            className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button
+            type="button"
+            onClick={handleGenerateOutreach}
+            disabled={generating}
+            className="w-full py-2.5 rounded-xl bg-gradient-to-l from-indigo-600 to-purple-600 hover:brightness-110 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+          >
+            {generating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {generating ? 'در حال نوشتن پیام اختصاصی...' : 'ساخت پیام اختصاصی'}
+          </button>
+
+          {outreachText && (
+            <div className="space-y-2 pt-1">
+              <textarea
+                value={outreachText}
+                onChange={(e) => setOutreachText(e.target.value)}
+                rows={5}
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-indigo-500/30 p-3 text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => copyText(outreachText, 'outreach')}
+                  className="flex-1 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  {copied === 'outreach' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied === 'outreach' ? 'کپی شد' : 'کپی متن پیام'}
+                </button>
+                {waHrefWithText && channel === 'whatsapp' && (
+                  <a
+                    href={waHrefWithText}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Send className="w-3.5 h-3.5" /> ارسال در واتساپ
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Address, Website, Emails, Iranian Messengers */}
@@ -307,15 +424,6 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
           )}
         </section>
 
-        {lead.description && (
-          <section className="space-y-1">
-            <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400">توضیحات استخراج‌شده</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-slate-950/50 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
-              {lead.description}
-            </p>
-          </section>
-        )}
-
         {/* CRM-lite status & notes */}
         <section className="mt-auto rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/70 dark:bg-slate-950/40">
           <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400">پیگیری فروش</h3>
@@ -326,7 +434,7 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                 onClick={() => setStatus(k)}
                 className={`text-xs px-3 py-1.5 rounded-full border transition ${
                   status === k
-                    ? 'bg-indigo-600 text-white border-indigo-500'
+                    ? 'bg-indigo-600 text-white border-indigo-500 font-bold'
                     : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400'
                 }`}
               >
