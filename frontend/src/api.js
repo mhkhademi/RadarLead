@@ -51,6 +51,7 @@ export const SOURCE_META = {
   directories: { label: 'دایرکتوری‌ها', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
   divar: { label: 'دیوار', color: 'bg-rose-500/15 text-rose-400 border-rose-500/30' },
   sheypoor: { label: 'شیپور', color: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
+  imported: { label: 'فایل ورودی', color: 'bg-cyan-500/15 text-cyan-400 border-cyan-500/30' },
 }
 
 export const LEAD_STATUS_META = {

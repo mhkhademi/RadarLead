@@ -249,6 +249,46 @@ async def run_discovery_job(
 
             replace_job_leads(job_id, merged)
 
+        # Optional Webhook / Telegram notification on completion
+        wh_url = (settings.get("webhook_url") or "").strip()
+        tg_token = (settings.get("telegram_bot_token") or "").strip()
+        tg_chat = (settings.get("telegram_chat_id") or "").strip()
+        if wh_url or (tg_token and tg_chat):
+            from .security import is_safe_public_url
+
+            hot_leads = [l for l in merged if l.get("mobiles") and (l.get("score", 0) >= 60 or len(l.get("sources") or []) >= 2)]
+            summary_text = (
+                f"🎯 اسکن رادار لید تکمیل شد\n"
+                f"صنف: {query} | شهر: {city}\n"
+                f"کل لید یکتا: {len(merged)} | لید داغ: {len(hot_leads)} | جدید: {new_count}"
+            )
+            async with httpx.AsyncClient(timeout=10.0) as notify_client:
+                if wh_url and is_safe_public_url(wh_url):
+                    try:
+                        await notify_client.post(
+                            wh_url,
+                            json={
+                                "event": "radar_lead.scan_completed",
+                                "job_id": job_id,
+                                "query": query,
+                                "city": city,
+                                "merged_count": len(merged),
+                                "hot_count": len(hot_leads),
+                                "new_count": new_count,
+                                "summary": summary_text,
+                            },
+                        )
+                    except Exception:
+                        pass
+                if tg_token and tg_chat:
+                    try:
+                        await notify_client.post(
+                            f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                            json={"chat_id": tg_chat, "text": summary_text},
+                        )
+                    except Exception:
+                        pass
+
         update_job(
             job_id,
             status="completed",

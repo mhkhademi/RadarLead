@@ -16,12 +16,18 @@ import {
   Wand2,
   Loader2,
   Send,
+  Tag,
+  Plus,
 } from 'lucide-react'
 import { apiPost, formatPhone, isHotProspect, LEAD_STATUS_META, SOURCE_META, scoreColor } from '../api'
+
+const TAG_PRESETS = ['VIP', 'پاسخ نداد', 'تماس مجدد', 'تأمین‌کننده']
 
 export default function LeadDrawer({ lead, onClose, onSave }) {
   const [status, setStatus] = useState(lead?.lead_status || 'new')
   const [notes, setNotes] = useState(lead?.notes || '')
+  const [tags, setTags] = useState(lead?.tags || [])
+  const [newTag, setNewTag] = useState('')
   const [copied, setCopied] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -35,6 +41,8 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
   useEffect(() => {
     setStatus(lead?.lead_status || 'new')
     setNotes(lead?.notes || '')
+    setTags(Array.isArray(lead?.tags) ? lead.tags : [])
+    setNewTag('')
     setOutreachText('')
     setOutreachSource('')
   }, [lead?.id])
@@ -52,11 +60,20 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
   const handleSave = async () => {
     setSaving(true)
     try {
-      await onSave(lead.id, { lead_status: status, notes })
+      await onSave(lead.id, { lead_status: status, notes, tags })
     } finally {
       setSaving(false)
     }
   }
+
+  const addTag = (t) => {
+    const clean = (t || '').trim()
+    if (!clean || tags.includes(clean)) return
+    setTags((prev) => [...prev, clean].slice(0, 15))
+    setNewTag('')
+  }
+
+  const removeTag = (t) => setTags((prev) => prev.filter((x) => x !== t))
 
   const handleGenerateOutreach = async () => {
     setGenerating(true)
@@ -456,12 +473,67 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
             placeholder="یادداشت تماس یا نتیجه پیگیری..."
             className="w-full rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
+
+          {/* Custom Tags */}
+          <div className="space-y-2 pt-1">
+            <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1">
+              <Tag className="w-3.5 h-3.5 text-indigo-400" /> برچسب‌ها
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {tags.map((t) => (
+                <span
+                  key={t}
+                  className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/35 inline-flex items-center gap-1"
+                >
+                  {t}
+                  <button type="button" onClick={() => removeTag(t)} className="hover:text-rose-400">
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {TAG_PRESETS.filter((p) => !tags.includes(p)).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => addTag(p)}
+                  className="text-[10px] px-2 py-0.5 rounded-full border border-dashed border-slate-400/50 text-slate-400 hover:border-indigo-400 hover:text-indigo-400 transition"
+                >
+                  + {p}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={newTag}
+                onChange={(e) => setNewTag(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    addTag(newTag)
+                  }
+                }}
+                placeholder="برچسب دلخواه..."
+                className="flex-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => addTag(newTag)}
+                className="px-3 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white text-xs transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
           <button
             onClick={handleSave}
             disabled={saving}
             className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-medium transition"
           >
-            {saving ? 'در حال ذخیره...' : 'ذخیره وضعیت و یادداشت'}
+            {saving ? 'در حال ذخیره...' : 'ذخیره وضعیت، برچسب و یادداشت'}
           </button>
         </section>
       </aside>

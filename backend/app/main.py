@@ -37,8 +37,9 @@ from .database import (
     update_settings,
 )
 from .exporter import build_csv_bytes, build_excel_bytes
+from .importer import import_leads_from_file
 from .runner import SOURCE_LABELS, request_cancel_job, run_discovery_job
-from .security import rate_limiter
+from .security import is_safe_public_url, rate_limiter
 from .vertical_registry import GENERAL_DIRECTORIES, VERTICAL_REGISTRY
 
 init_db()
@@ -118,6 +119,7 @@ class CreateJobRequest(BaseModel):
 class UpdateLeadRequest(BaseModel):
     lead_status: str | None = None
     notes: str | None = None
+    tags: list[str] | None = None
 
 
 class BulkUpdateLeadsRequest(BaseModel):
@@ -295,10 +297,134 @@ def api_get_leads(job_id: str) -> dict[str, Any]:
 
 @app.patch("/api/leads/{lead_id}")
 def api_update_lead(lead_id: str, req: UpdateLeadRequest) -> dict[str, Any]:
-    updated = update_lead(lead_id, lead_status=req.lead_status, notes=req.notes)
+    updated = update_lead(lead_id, lead_status=req.lead_status, notes=req.notes, tags=req.tags)
     if not updated:
         raise HTTPException(status_code=404, detail="Lead not found")
     return updated
+
+
+@app.post("/api/jobs/import")
+async def api_import_leads(
+    request: Request,
+    filename: str = "leads.csv",
+    city: str = "نامشخص",
+    category: str = "لیست ورودی",
+) -> dict[str, Any]:
+    from .database import replace_job_leads, update_job
+
+    raw = await request.body()
+    if not raw or len(raw) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="حجم فایل نامعتبر است (حداکثر ۱۵ مگابایت).")
+    raw_count, merged = import_leads_from_file(
+        filename=filename, raw_bytes=raw, default_city=city, category=category
+    )
+    if raw_count == 0:
+        raise HTTPException(status_code=400, detail="هیچ رکورد معتبری در فایل پیدا نشد.")
+
+    job_id = str(uuid.uuid4())
+    create_job(
+        {
+            "id": job_id,
+            "query": category.strip() or "لیست ورودی",
+            "city": city.strip() or "نامشخص",
+            "sources": ["imported"],
+            "status": "completed",
+            "progress": 100,
+            "source_statuses": {
+                "imported": {
+                    "label": "فایل ورودی (Excel/CSV)",
+                    "status": "done",
+                    "count": len(merged),
+                    "note": f"از {raw_count} ردیف خام ← {len(merged)} لید یکتا و تمیز",
+                }
+            },
+        }
+    )
+    replace_job_leads(job_id, merged)
+    update_job(job_id, raw_count=raw_count, merged_count=len(merged), progress=100, status="completed")
+    return {"job": get_job(job_id), "raw_count": raw_count, "merged_count": len(merged)}
+
+
+@app.get("/api/jobs/diff")
+def api_diff_jobs(base_id: str, target_id: str) -> dict[str, Any]:
+    base_job = get_job(base_id)
+    target_job = get_job(target_id)
+    if not base_job or not target_job:
+        raise HTTPException(status_code=404, detail="یکی از اسکن‌های انتخاب‌شده پیدا نشد.")
+
+    base_leads = get_job_leads(base_id)
+    target_leads = get_job_leads(target_id)
+
+    def _key(l: dict[str, Any]) -> str:
+        return (l.get("fingerprint") or l.get("normalized_name") or l.get("name") or "").strip().lower()
+
+    base_map = {_key(l): l for l in base_leads if _key(l)}
+    target_map = {_key(l): l for l in target_leads if _key(l)}
+
+    added = [l for k, l in target_map.items() if k not in base_map]
+    removed = [l for k, l in base_map.items() if k not in target_map]
+    phone_changed = []
+    unchanged = 0
+    for k, tl in target_map.items():
+        if k in base_map:
+            bl = base_map[k]
+            bp = (sorted(bl.get("mobiles") or []), sorted(bl.get("landlines") or []))
+            tp = (sorted(tl.get("mobiles") or []), sorted(tl.get("landlines") or []))
+            if bp != tp:
+                phone_changed.append(
+                    {
+                        "name": tl.get("name"),
+                        "old_mobiles": bp[0],
+                        "new_mobiles": tp[0],
+                        "old_landlines": bp[1],
+                        "new_landlines": tp[1],
+                    }
+                )
+            else:
+                unchanged += 1
+
+    return {
+        "base": {"id": base_id, "query": base_job["query"], "city": base_job["city"], "count": len(base_leads)},
+        "target": {"id": target_id, "query": target_job["query"], "city": target_job["city"], "count": len(target_leads)},
+        "added": added[:100],
+        "removed": removed[:100],
+        "phone_changed": phone_changed[:100],
+        "unchanged_count": unchanged,
+    }
+
+
+@app.post("/api/integrations/test")
+async def api_test_integrations() -> dict[str, Any]:
+    import httpx
+
+    settings = get_settings(mask_secrets=False)
+    results: dict[str, Any] = {}
+    wh = (settings.get("webhook_url") or "").strip()
+    tg_token = (settings.get("telegram_bot_token") or "").strip()
+    tg_chat = (settings.get("telegram_chat_id") or "").strip()
+
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        if wh:
+            if not is_safe_public_url(wh):
+                results["webhook"] = "آدرس وب‌هوک نامعتبر یا داخلی است (SSRF مسدود شد)."
+            else:
+                try:
+                    r = await client.post(wh, json={"event": "radar_lead.test", "message": "تست اتصال موفق از رادار لید ✅"})
+                    results["webhook"] = f"پاسخ: HTTP {r.status_code}"
+                except Exception as exc:
+                    results["webhook"] = f"خطا: {str(exc)[:60]}"
+        if tg_token and tg_chat:
+            try:
+                r = await client.post(
+                    f"https://api.telegram.org/bot{tg_token}/sendMessage",
+                    json={"chat_id": tg_chat, "text": "✅ تست اتصال موفق از سامانه رادار لید (Radar Lead)"},
+                )
+                results["telegram"] = "پیام تست ارسال شد ✅" if r.status_code == 200 else f"خطا: HTTP {r.status_code}"
+            except Exception as exc:
+                results["telegram"] = f"خطا: {str(exc)[:60]}"
+    if not results:
+        results["info"] = "هیچ وب‌هوک یا بات تلگرامی ثبت نشده است."
+    return results
 
 
 @app.post("/api/leads/bulk-status")

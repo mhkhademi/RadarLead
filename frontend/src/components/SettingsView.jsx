@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser } from 'lucide-react'
+import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser, Send } from 'lucide-react'
 import { apiDelete, apiGet, apiPost, apiPut, formatFaNum } from '../api'
 
 export default function SettingsView() {
@@ -8,6 +8,7 @@ export default function SettingsView() {
   const [dbHealth, setDbHealth] = useState(null)
   const [dbMsg, setDbMsg] = useState('')
   const [dbBusy, setDbBusy] = useState(false)
+  const [testMsg, setTestMsg] = useState('')
   const [saved, setSaved] = useState(false)
   const [newV, setNewV] = useState({ vertical_key: '', vertical_label: '', domain: '', site_name: '' })
   const restoreInputRef = useRef(null)
@@ -255,6 +256,75 @@ export default function SettingsView() {
             />
           </label>
         </div>
+      </section>
+
+      {/* Webhook & Telegram Notifications */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sky-400 font-bold text-sm">
+            <Send className="w-4 h-4" /> وب‌هوک و بات تلگرام (اختیاری)
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              setTestMsg('در حال ارسال پیام تست...')
+              try {
+                const res = await apiPost('/integrations/test', {})
+                setTestMsg(Object.entries(res).map(([k, v]) => `${k}: ${v}`).join(' | '))
+              } catch {
+                setTestMsg('خطا در تست اتصال.')
+              }
+            }}
+            className="text-xs px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 font-bold transition"
+          >
+            ارسال تست
+          </button>
+        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          پس از اتمام هر اسکن، خلاصه نتایج (تعداد کل، لیدهای داغ و جدیدها) به‌صورت خودکار به وب‌هوک (n8n، Zapier، CRM) یا کانال/بات تلگرام ارسال می‌شود.
+        </p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+          <label className="space-y-1.5 md:col-span-1">
+            <span className="text-xs text-slate-500 dark:text-slate-400">Webhook URL</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={settings.webhook_url || ''}
+              onChange={(e) => updateField('webhook_url', e.target.value)}
+              placeholder="https://example.com/webhook"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Telegram Bot Token {settings.telegram_bot_token_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.telegram_bot_token || ''}
+              onChange={(e) => updateField('telegram_bot_token', e.target.value)}
+              placeholder="123456:ABC-..."
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">Telegram Chat ID</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={settings.telegram_chat_id || ''}
+              onChange={(e) => updateField('telegram_chat_id', e.target.value)}
+              placeholder="-1001234567890"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+            />
+          </label>
+        </div>
+        {testMsg && (
+          <div className="text-xs text-sky-300 bg-sky-500/10 border border-sky-500/25 px-3 py-2 rounded-xl">
+            {testMsg}
+          </div>
+        )}
       </section>
 
       {/* Database Management Card */}

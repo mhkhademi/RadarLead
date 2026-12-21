@@ -36,6 +36,9 @@ import {
   Copy,
   CheckSquare,
   X,
+  Upload,
+  GitCompare,
+  Tag,
   Stethoscope,
   Scale,
   Scissors,
@@ -124,8 +127,22 @@ export default function App() {
   const [onlyNew, setOnlyNew] = useState(false)
   const [minScore, setMinScore] = useState(0)
   const [sourceFilter, setSourceFilter] = useState('all')
+  const [tagFilter, setTagFilter] = useState('all')
   const [crmCount, setCrmCount] = useState(0)
   const [crmRefresh, setCrmRefresh] = useState(0)
+
+  // Import & Diff Inspector modals
+  const [showImport, setShowImport] = useState(false)
+  const [importCity, setImportCity] = useState('')
+  const [importCat, setImportCat] = useState('لیست ورودی')
+  const [importBusy, setImportBusy] = useState(false)
+  const importFileRef = useRef(null)
+
+  const [showDiff, setShowDiff] = useState(false)
+  const [diffBase, setDiffBase] = useState('')
+  const [diffTarget, setDiffTarget] = useState('')
+  const [diffResult, setDiffResult] = useState(null)
+  const [diffBusy, setDiffBusy] = useState(false)
 
   // Phase 4 UI/UX state: Analytics, Sorting, Bulk Actions, Toasts
   const [showAnalytics, setShowAnalytics] = useState(true)
@@ -359,6 +376,58 @@ export default function App() {
     }
   }
 
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setImportBusy(true)
+    try {
+      const buf = await file.arrayBuffer()
+      const qs = new URLSearchParams({
+        filename: file.name,
+        city: importCity.trim() || 'نامشخص',
+        category: importCat.trim() || 'لیست ورودی',
+      })
+      const res = await fetch(`/api/jobs/import?${qs.toString()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: buf,
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.detail || 'خطا در ایمپورت')
+      setShowImport(false)
+      loadJobs()
+      showToast(`${formatFaNum(json.merged_count)} لید یکتا از ${formatFaNum(json.raw_count)} ردیف وارد شد.`)
+      openJob(json.job.id)
+    } catch (err) {
+      showToast(err.message || 'خطا در پردازش فایل.', 'error')
+    } finally {
+      setImportBusy(false)
+      if (importFileRef.current) importFileRef.current.value = ''
+    }
+  }
+
+  const handleRunDiff = async () => {
+    if (!diffBase || !diffTarget || diffBase === diffTarget) {
+      showToast('دو اسکن متفاوت انتخاب کن.', 'error')
+      return
+    }
+    setDiffBusy(true)
+    try {
+      const res = await apiGet(`/jobs/diff?base_id=${diffBase}&target_id=${diffTarget}`)
+      setDiffResult(res)
+    } catch {
+      showToast('خطا در مقایسه اسکن‌ها.', 'error')
+    } finally {
+      setDiffBusy(false)
+    }
+  }
+
+  const allTags = useMemo(() => {
+    const s = new Set()
+    leads.forEach((l) => (l.tags || []).forEach((t) => s.add(t)))
+    return Array.from(s)
+  }, [leads])
+
   const filteredLeads = useMemo(() => {
     const list = leads.filter((l) => {
       if (onlyHot && !isHotProspect(l)) return false
@@ -368,6 +437,7 @@ export default function App() {
       if (onlyNew && !l.is_new_in_diff) return false
       if (minScore > 0 && Number(l.score || 0) < minScore) return false
       if (sourceFilter !== 'all' && !(l.sources || []).includes(sourceFilter)) return false
+      if (tagFilter !== 'all' && !(l.tags || []).includes(tagFilter)) return false
       if (filterText.trim()) {
         const q = filterText.trim().toLowerCase()
         const hay = `${l.name} ${l.address} ${(l.mobiles || []).join(' ')} ${(l.landlines || []).join(' ')}`.toLowerCase()
@@ -395,7 +465,7 @@ export default function App() {
       if (hb !== ha) return hb - ha
       return Number(b.score || 0) - Number(a.score || 0)
     })
-  }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, filterText, sortBy, sortDir])
+  }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, tagFilter, filterText, sortBy, sortDir])
 
   const stats = useMemo(() => {
     const withMobile = leads.filter((l) => l.mobiles?.length > 0).length
@@ -496,7 +566,30 @@ export default function App() {
 
         {tab === 'history' && (
           <div className="space-y-4">
-            <h2 className="text-xl font-extrabold">تاریخچه اسکن‌ها</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-extrabold">تاریخچه اسکن‌ها</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={() => setShowImport(true)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition shadow-lg shadow-cyan-600/20"
+                >
+                  <Upload className="w-3.5 h-3.5" /> ایمپورت Excel / CSV
+                </button>
+                {jobs.length >= 2 && (
+                  <button
+                    onClick={() => {
+                      setDiffBase(jobs[1]?.id || '')
+                      setDiffTarget(jobs[0]?.id || '')
+                      setDiffResult(null)
+                      setShowDiff(true)
+                    }}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition shadow-lg shadow-purple-600/20"
+                  >
+                    <GitCompare className="w-3.5 h-3.5" /> مقایسه دو اسکن
+                  </button>
+                )}
+              </div>
+            </div>
             {jobs.length === 0 ? (
               <div className="rounded-3xl border border-dashed border-slate-300 dark:border-slate-800 bg-white/50 dark:bg-slate-900/40 p-14 text-center text-sm text-slate-400">
                 هنوز هیچ جستجویی انجام نداده‌ای. از تب «کشف لید» اولین اسکن رو شروع کن!
@@ -1008,6 +1101,18 @@ export default function App() {
                       <option value={40}>امتیاز ۴۰+</option>
                       <option value={70}>امتیاز ۷۰+</option>
                     </select>
+                    {allTags.length > 0 && (
+                      <select
+                        value={tagFilter}
+                        onChange={(e) => setTagFilter(e.target.value)}
+                        className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-indigo-500/40 px-2.5 py-1.5 text-xs text-indigo-300"
+                      >
+                        <option value="all">همه برچسب‌ها</option>
+                        {allTags.map((t) => (
+                          <option key={t} value={t}>{t}</option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-950 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
@@ -1156,6 +1261,14 @@ export default function App() {
                                     جدید
                                   </span>
                                 )}
+                                {(lead.tags || []).slice(0, 2).map((t) => (
+                                  <span
+                                    key={t}
+                                    className="inline-flex items-center gap-0.5 text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+                                  >
+                                    <Tag className="w-2.5 h-2.5" /> {t}
+                                  </span>
+                                ))}
                               </div>
                             </td>
                             <td className="py-3.5 px-3 text-center">
@@ -1313,6 +1426,133 @@ export default function App() {
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Import Excel / CSV Modal */}
+      {showImport && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setShowImport(false)} />
+          <div className="relative z-10 w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-base flex items-center gap-2 text-cyan-400">
+                <Upload className="w-4 h-4" /> ایمپورت Excel / CSV
+              </h3>
+              <button onClick={() => setShowImport(false)} className="p-1 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              فایل `.xlsx` یا `.csv` خودت رو انتخاب کن. سامانه خودکار شماره‌ها و نام‌ها رو یکدست می‌کنه، تکراری‌ها رو ادغام می‌کنه و امتیازدهی انجام می‌ده!
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={importCat}
+                onChange={(e) => setImportCat(e.target.value)}
+                placeholder="عنوان/صنف (مثلاً: مشتریان قدیم)"
+                className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                value={importCity}
+                onChange={(e) => setImportCity(e.target.value)}
+                placeholder="شهر پیش‌فرض"
+                className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={importBusy}
+              onClick={() => importFileRef.current?.click()}
+              className="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-sm font-bold flex items-center justify-center gap-2 transition"
+            >
+              {importBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {importBusy ? 'در حال پاکسازی و ادغام...' : 'انتخاب فایل (.xlsx / .csv)'}
+            </button>
+            <input ref={importFileRef} type="file" accept=".csv,.xlsx,.xlsm" onChange={handleImportFile} className="hidden" />
+          </div>
+        </div>
+      )}
+
+      {/* Diff Inspector Modal */}
+      {showDiff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setShowDiff(false)} />
+          <div className="relative z-10 w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-base flex items-center gap-2 text-purple-400">
+                <GitCompare className="w-4 h-4" /> مقایسه‌گر دو اسکن (Diff Inspector)
+              </h3>
+              <button onClick={() => setShowDiff(false)} className="p-1 text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-[11px] text-slate-400">اسکن مبنا (قدیمی‌تر)</span>
+                <select value={diffBase} onChange={(e) => setDiffBase(e.target.value)} className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">
+                  {jobs.map((j) => (
+                    <option key={j.id} value={j.id}>{j.query} • {j.city} ({formatFaNum(j.merged_count)})</option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-slate-400">اسکن جدید</span>
+                <select value={diffTarget} onChange={(e) => setDiffTarget(e.target.value)} className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">
+                  {jobs.map((j) => (
+                    <option key={j.id} value={j.id}>{j.query} • {j.city} ({formatFaNum(j.merged_count)})</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button onClick={handleRunDiff} disabled={diffBusy} className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition">
+              {diffBusy ? 'در حال مقایسه...' : 'مقایسه کن'}
+            </button>
+            {diffResult && (
+              <div className="space-y-4 pt-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                  <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3">
+                    <div className="text-[10px] text-emerald-400">جدید اضافه‌شده</div>
+                    <div className="text-xl font-extrabold text-emerald-400">{formatFaNum(diffResult.added.length)}</div>
+                  </div>
+                  <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3">
+                    <div className="text-[10px] text-amber-400">تغییر شماره</div>
+                    <div className="text-xl font-extrabold text-amber-400">{formatFaNum(diffResult.phone_changed.length)}</div>
+                  </div>
+                  <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3">
+                    <div className="text-[10px] text-rose-400">حذف‌شده</div>
+                    <div className="text-xl font-extrabold text-rose-400">{formatFaNum(diffResult.removed.length)}</div>
+                  </div>
+                  <div className="rounded-xl bg-slate-500/10 border border-slate-500/30 p-3">
+                    <div className="text-[10px] text-slate-400">بدون تغییر</div>
+                    <div className="text-xl font-extrabold">{formatFaNum(diffResult.unchanged_count)}</div>
+                  </div>
+                </div>
+                {diffResult.added.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-emerald-400">لیدهای جدید ({formatFaNum(diffResult.added.length)})</div>
+                    <div className="max-h-40 overflow-y-auto space-y-1">
+                      {diffResult.added.map((l) => (
+                        <div key={l.id} className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/5 border border-emerald-500/20 flex justify-between">
+                          <span>{l.name}</span>
+                          <span dir="ltr" className="text-emerald-400">{l.mobiles?.[0] || l.landlines?.[0] || '—'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {diffResult.phone_changed.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-bold text-amber-400">تغییر شماره ({formatFaNum(diffResult.phone_changed.length)})</div>
+                    <div className="max-h-40 overflow-y-auto space-y-1">
+                      {diffResult.phone_changed.map((c, idx) => (
+                        <div key={idx} className="text-xs px-3 py-1.5 rounded-lg bg-amber-500/5 border border-amber-500/20">
+                          <b>{c.name}</b> — <span dir="ltr">{c.old_mobiles.join(', ') || '—'}</span> → <span dir="ltr" className="text-amber-300">{c.new_mobiles.join(', ') || '—'}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

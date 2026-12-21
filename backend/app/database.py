@@ -24,6 +24,7 @@ SECRET_KEYS = frozenset(
         "balad_api_key",
         "divar_cookie",
         "sheypoor_cookie",
+        "telegram_bot_token",
     }
 )
 
@@ -219,6 +220,11 @@ def init_db() -> None:
                 """
             )
             conn.commit()
+            # Safe schema migration: add `tags` column if upgrading from <= v1.5.0
+            lead_cols = {r[1] for r in conn.execute("PRAGMA table_info(leads)").fetchall()}
+            if "tags" not in lead_cols:
+                conn.execute("ALTER TABLE leads ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+                conn.commit()
             _migrate_plaintext_secrets_and_cleanup(conn)
         finally:
             conn.close()
@@ -761,10 +767,13 @@ def replace_job_leads(job_id: str, leads: list[dict[str, Any]]) -> None:
 
 def _row_to_lead(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
-    for k in ("mobiles", "landlines", "emails", "sources", "source_urls"):
-        try:
-            d[k] = json.loads(d[k])
-        except Exception:
+    for k in ("mobiles", "landlines", "emails", "sources", "source_urls", "tags"):
+        if k in d:
+            try:
+                d[k] = json.loads(d[k])
+            except Exception:
+                d[k] = []
+        else:
             d[k] = []
     d["valid_city_landline"] = bool(d.get("valid_city_landline"))
     d["is_new_in_diff"] = bool(d.get("is_new_in_diff"))
@@ -852,7 +861,12 @@ def get_crm_leads(status_filter: str = "all") -> dict[str, Any]:
     }
 
 
-def update_lead(lead_id: str, lead_status: str | None = None, notes: str | None = None) -> dict[str, Any] | None:
+def update_lead(
+    lead_id: str,
+    lead_status: str | None = None,
+    notes: str | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, Any] | None:
     cols: list[str] = []
     vals: list[Any] = []
     if lead_status is not None and lead_status in ALLOWED_LEAD_STATUSES:
@@ -861,6 +875,10 @@ def update_lead(lead_id: str, lead_status: str | None = None, notes: str | None 
     if notes is not None:
         cols.append("notes = ?")
         vals.append(str(notes)[:1000])
+    if tags is not None:
+        clean_tags = list(dict.fromkeys([str(t).strip()[:32] for t in tags if str(t).strip()]))[:15]
+        cols.append("tags = ?")
+        vals.append(json.dumps(clean_tags, ensure_ascii=False))
     if not cols:
         return None
     cols.append("updated_at = ?")

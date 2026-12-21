@@ -33,4 +33,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "deep_fetch_limit": 20,
     "divar_cookie": "",
     "sheypoor_cookie": "",
+    "webhook_url": "",
+    "telegram_bot_token": "",
+    "telegram_chat_id": "",
 }
