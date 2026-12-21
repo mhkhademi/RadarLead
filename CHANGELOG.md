@@ -4,6 +4,15 @@
 
 ---
 
+## [1.5.0] - 2026-12-21
+### امنیتی و زیرساخت
+- **🛡️ محافظت کامل در برابر SSRF ([security.py](backend/app/security.py)):** بررسی URL و تمام IPهای حاصل از DNS قبل از دریافت صفحات وب و همچنین بررسی مقصد **Redirect** در `_expand_search_item` و `enrich_leads_deep` (مسدودسازی `localhost`، `127.0.0.1`، `10.x`، `172.16-31.x`، `192.168.x`، `169.254.x` و `::1`).
+- **🔒 HTTP Security Headers:** افزودن هدرهای `X-Content-Type-Options: nosniff`، `X-Frame-Options: DENY`، `Referrer-Policy` و `Permissions-Policy`.
+- **⏱️ Rate Limiting سبک:** محدودیت پنجره لغزان روی اندپوینت‌های سنگین (`POST /api/jobs` و `/rescan`: `10/min`، `POST /api/db/restore`: `5/min`، `POST /api/leads/*/outreach`: `20/min`).
+- **💼 بکاپ قابل انتقال بدون سکرت (`?portable=true`):** افزودن دکمه **«بکاپ قابل انتقال (بدون کلیدها)»** در تنظیمات تا تاریخچه و لیدها بدون کلیدهای DPAPI به سیستم دیگری منتقل شوند.
+
+---
+
 ## [1.4.0] - 2026-12-21
 ### افزوده‌شده (فاز UI/UX و عملیات گروهی)
 - **☑️ انتخاب گروهی (`Bulk Actions`) در جدول:** نوار شناور عملیات دسته‌ای برای **تغییر وضعیت هم‌زمان** (`POST /api/leads/bulk-status`)، **کپی یک‌جای شماره موبایل‌ها** (آماده پنل پیامک) و **خروجی CSV فقط از موارد انتخاب‌شده**.

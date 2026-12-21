@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 from .extractor import extract_address_snippet, extract_contacts
 from .list_parser import is_list_or_directory_page, parse_businesses_from_html
 from .normalize import clean_domain, normalize_persian
+from .security import is_safe_public_url
 from .vertical_registry import GENERAL_DIRECTORIES, match_osm_tags
 
 USER_AGENT = (
@@ -469,9 +470,15 @@ async def _expand_search_item(
             )
         ]
 
-    if url.startswith(("http://", "https://")) and is_list_or_directory_page(title, url, query, city):
+    if url.startswith(("http://", "https://")) and is_safe_public_url(url) and is_list_or_directory_page(title, url, query, city):
         try:
-            r = await client.get(url, headers=COMMON_HEADERS, follow_redirects=True, timeout=14.0)
+            r = await client.get(url, headers=COMMON_HEADERS, follow_redirects=False, timeout=14.0)
+            if r.is_redirect and r.headers.get("location"):
+                from urllib.parse import urljoin
+
+                redir = urljoin(url, r.headers["location"])
+                if is_safe_public_url(redir):
+                    r = await client.get(redir, headers=COMMON_HEADERS, follow_redirects=False, timeout=14.0)
             if r.status_code == 200 and "text/html" in r.headers.get("content-type", ""):
                 children = parse_businesses_from_html(
                     r.text,
@@ -797,7 +804,7 @@ async def enrich_leads_deep(
         target_url = lead.get("website") or (
             lead["source_urls"][0]["url"] if lead.get("source_urls") else ""
         )
-        if not target_url or not target_url.startswith(("http://", "https://")):
+        if not target_url or not is_safe_public_url(target_url):
             return
         # Skip heavy anti-bot hosts during automated enrichment
         dom = clean_domain(target_url)
@@ -815,7 +822,14 @@ async def enrich_leads_deep(
                 import time
 
                 t0 = time.perf_counter()
-                r = await client.get(target_url, headers=headers, follow_redirects=True, timeout=10.0)
+                r = await client.get(target_url, headers=headers, follow_redirects=False, timeout=10.0)
+                if r.is_redirect and r.headers.get("location"):
+                    from urllib.parse import urljoin
+
+                    redir = urljoin(target_url, r.headers["location"])
+                    if not is_safe_public_url(redir):
+                        return
+                    r = await client.get(redir, headers=headers, follow_redirects=False, timeout=10.0)
                 elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 if lead.get("website") and clean_domain(lead["website"]) == dom:
                     lead["website_alive"] = 200 <= r.status_code < 400

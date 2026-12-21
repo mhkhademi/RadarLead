@@ -309,10 +309,17 @@ export default function SettingsView() {
             <Eraser className="w-3.5 h-3.5" /> پاک کردن کش
           </button>
           <a
-            href="/api/db/backup"
+            href="/api/db/backup?portable=false"
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
           >
-            <Download className="w-3.5 h-3.5" /> دانلود بکاپ (.db)
+            <Download className="w-3.5 h-3.5" /> بکاپ کامل (همین سیستم)
+          </a>
+          <a
+            href="/api/db/backup?portable=true"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition"
+            title="بدون کلیدهای API و کوکی‌ها — مناسب انتقال به کامپیوتر دیگر"
+          >
+            <Download className="w-3.5 h-3.5" /> بکاپ قابل انتقال (بدون کلیدها)
           </a>
           <button
             type="button"
@@ -330,6 +337,11 @@ export default function SettingsView() {
             className="hidden"
           />
         </div>
+
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          کلیدهای API و کوکی‌ها با Windows DPAPI رمزنگاری می‌شوند و فقط روی همین حساب ویندوز باز می‌شوند؛
+          برای انتقال تاریخچه و لیدها به سیستم دیگر از گزینه <strong>«بکاپ قابل انتقال»</strong> استفاده کنید.
+        </p>
 
         {dbMsg && (
           <div className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 rounded-xl">

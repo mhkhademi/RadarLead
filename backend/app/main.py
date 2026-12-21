@@ -38,6 +38,7 @@ from .database import (
 )
 from .exporter import build_csv_bytes, build_excel_bytes
 from .runner import SOURCE_LABELS, request_cancel_job, run_discovery_job
+from .security import rate_limiter
 from .vertical_registry import GENERAL_DIRECTORIES, VERTICAL_REGISTRY
 
 init_db()
@@ -56,6 +57,44 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers_and_rate_limit(request: Request, call_next):
+    client_ip = request.client.host if request.client else "local"
+    path = request.url.path
+    method = request.method
+
+    # Lightweight sliding-window rate limiting on heavy/sensitive endpoints
+    if method == "POST":
+        if path == "/api/jobs" or path.endswith("/rescan"):
+            if not rate_limiter.allow(f"jobs:{client_ip}", max_requests=10, window_sec=60.0):
+                return Response(
+                    content='{"detail":"تعداد درخواست‌های اسکن زیاد است؛ کمی صبر کنید."}',
+                    status_code=429,
+                    media_type="application/json",
+                )
+        elif path == "/api/db/restore":
+            if not rate_limiter.allow(f"restore:{client_ip}", max_requests=5, window_sec=60.0):
+                return Response(
+                    content='{"detail":"تعداد درخواست‌های بازیابی زیاد است؛ کمی صبر کنید."}',
+                    status_code=429,
+                    media_type="application/json",
+                )
+        elif path.endswith("/outreach"):
+            if not rate_limiter.allow(f"outreach:{client_ip}", max_requests=20, window_sec=60.0):
+                return Response(
+                    content='{"detail":"تعداد درخواست‌های پیام‌ساز زیاد است؛ کمی صبر کنید."}',
+                    status_code=429,
+                    media_type="application/json",
+                )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+    return response
 
 
 class CreateJobRequest(BaseModel):
@@ -120,11 +159,12 @@ def db_clear_cache() -> dict[str, Any]:
 
 
 @app.get("/api/db/backup")
-def db_backup():
+def db_backup(portable: bool = False):
     from datetime import datetime
 
-    content = create_db_backup_bytes()
-    fname = f"radar-lead-backup-{datetime.now().strftime('%Y%m%d-%H%M')}.db"
+    content = create_db_backup_bytes(include_secrets=not portable)
+    suffix = "portable" if portable else "full"
+    fname = f"radar-lead-{suffix}-{datetime.now().strftime('%Y%m%d-%H%M')}.db"
     return Response(
         content=content,
         media_type="application/octet-stream",

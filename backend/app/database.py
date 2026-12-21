@@ -371,8 +371,13 @@ def clear_search_cache() -> int:
             conn.close()
 
 
-def create_db_backup_bytes() -> bytes:
-    """Create a consistent online SQLite backup and return its raw bytes."""
+def create_db_backup_bytes(include_secrets: bool = True) -> bytes:
+    """Create a consistent online SQLite backup and return its raw bytes.
+
+    When `include_secrets=False`, strips API keys and session cookies from the backup copy
+    so it can be safely transferred to another computer/OS (since DPAPI keys only open on the
+    original Windows user account).
+    """
     import tempfile
 
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as tmp:
@@ -383,7 +388,15 @@ def create_db_backup_bytes() -> bytes:
             dst = sqlite3.connect(tmp_path)
             try:
                 src.backup(dst)
-                dst.commit()
+                if not include_secrets:
+                    placeholders = ",".join("?" for _ in SECRET_KEYS)
+                    dst.execute(f"DELETE FROM settings WHERE key IN ({placeholders})", list(SECRET_KEYS))
+                    dst.execute("DELETE FROM search_cache")
+                    dst.commit()
+                    dst.isolation_level = None
+                    dst.execute("VACUUM;")
+                else:
+                    dst.commit()
             finally:
                 dst.close()
                 src.close()
