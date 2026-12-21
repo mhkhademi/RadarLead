@@ -481,6 +481,9 @@ def delete_job(job_id: str) -> bool:
 
 
 def get_previous_fingerprints(query: str, city: str, exclude_job_id: str) -> set[str]:
+    """Global cross-scan dedup: return fingerprints of ALL leads previously discovered
+    in the same city (regardless of exact query wording, e.g. 'وکیل' vs 'دفتر حقوقی').
+    """
     with _lock:
         conn = get_conn()
         try:
@@ -489,16 +492,37 @@ def get_previous_fingerprints(query: str, city: str, exclude_job_id: str) -> set
                 SELECT DISTINCT l.fingerprint
                 FROM leads l
                 JOIN jobs j ON j.id = l.job_id
-                WHERE lower(trim(j.query)) = lower(trim(?))
-                  AND lower(trim(j.city)) = lower(trim(?))
+                WHERE lower(trim(j.city)) = lower(trim(?))
                   AND j.id != ?
                   AND l.fingerprint != ''
                 """,
-                (query, city, exclude_job_id),
+                (city, exclude_job_id),
             ).fetchall()
         finally:
             conn.close()
     return {r["fingerprint"] for r in rows}
+
+
+def get_tracked_crm_fingerprints() -> dict[str, str]:
+    """Return {fingerprint: lead_status} for leads already tracked in CRM across all scans."""
+    with _lock:
+        conn = get_conn()
+        try:
+            rows = conn.execute(
+                """
+                SELECT fingerprint, lead_status
+                FROM leads
+                WHERE lead_status != 'new' AND fingerprint != ''
+                ORDER BY updated_at DESC
+                """
+            ).fetchall()
+        finally:
+            conn.close()
+    out: dict[str, str] = {}
+    for r in rows:
+        if r["fingerprint"] not in out:
+            out[r["fingerprint"]] = r["lead_status"]
+    return out
 
 
 def replace_job_leads(job_id: str, leads: list[dict[str, Any]]) -> None:

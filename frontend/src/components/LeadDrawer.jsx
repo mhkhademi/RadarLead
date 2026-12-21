@@ -327,27 +327,34 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
             </div>
           )}
           {lead.website && (
-            <div className="flex items-center justify-between gap-2">
-              <a
-                href={lead.website}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-2 text-indigo-400 hover:underline truncate"
-                dir="ltr"
-              >
-                <Globe className="w-4 h-4 shrink-0" />
-                {lead.website}
-              </a>
-              {lead.website_alive !== null && lead.website_alive !== undefined && (
-                <span
-                  className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
-                    lead.website_alive
-                      ? 'bg-emerald-500/15 text-emerald-400'
-                      : 'bg-rose-500/15 text-rose-400'
-                  }`}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <a
+                  href={lead.website}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-2 text-indigo-400 hover:underline truncate"
+                  dir="ltr"
                 >
-                  {lead.website_alive ? 'سایت فعال' : 'پاسخ‌گو نیست'}
-                </span>
+                  <Globe className="w-4 h-4 shrink-0" />
+                  {lead.website}
+                </a>
+                {lead.website_alive !== null && lead.website_alive !== undefined && (
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full shrink-0 ${
+                      lead.website_alive
+                        ? 'bg-emerald-500/15 text-emerald-400'
+                        : 'bg-rose-500/15 text-rose-400'
+                    }`}
+                  >
+                    {lead.website_alive ? 'سایت فعال' : 'پاسخ‌گو نیست'}
+                  </span>
+                )}
+              </div>
+              {lead.description && lead.description.includes('وضعیت سایت:') && (
+                <div className="text-[11px] text-slate-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-2.5 py-1.5 inline-block" dir="ltr">
+                  {lead.description.split('|').find((s) => s.includes('وضعیت سایت:'))?.replace('وضعیت سایت:', '').trim()}
+                </div>
               )}
             </div>
           )}

@@ -802,9 +802,20 @@ async def enrich_leads_deep(
 
         async with sem:
             try:
+                import time
+
+                t0 = time.perf_counter()
                 r = await client.get(target_url, headers=headers, follow_redirects=True, timeout=10.0)
+                elapsed_ms = int((time.perf_counter() - t0) * 1000)
                 if lead.get("website") and clean_domain(lead["website"]) == dom:
                     lead["website_alive"] = 200 <= r.status_code < 400
+                    final_url = str(r.url)
+                    has_ssl = final_url.startswith("https://")
+                    ssl_tag = "HTTPS" if has_ssl else "بدون HTTPS"
+                    health_note = f"وضعیت سایت: {ssl_tag} • {elapsed_ms}ms"
+                    existing_desc = (lead.get("description") or "").strip()
+                    if "وضعیت سایت:" not in existing_desc:
+                        lead["description"] = (f"{existing_desc} | {health_note}" if existing_desc else health_note)[:380]
                 if r.status_code == 200 and "text/html" in r.headers.get("content-type", ""):
                     soup = BeautifulSoup(r.text[:250_000], "lxml")
                     # Remove scripts/styles

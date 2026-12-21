@@ -107,6 +107,7 @@ export default function App() {
   const [viewMode, setViewMode] = useState('table') // table | cards | map
   const [starting, setStarting] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
+  const [scanDepth, setScanDepth] = useState('standard') // fast | standard | deep
 
   const [filterText, setFilterText] = useState('')
   const [onlyMobile, setOnlyMobile] = useState(false)
@@ -197,6 +198,7 @@ export default function App() {
         query: query.trim(),
         city: city.trim(),
         sources: selectedSources,
+        scan_depth: scanDepth,
       })
       setActiveJob(job)
       subscribeJob(job.id)
@@ -488,26 +490,50 @@ export default function App() {
                       </button>
                     </div>
 
-                    {/* Quick presets */}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] text-slate-400 font-medium">پیشنهاد سریع:</span>
-                      {QUICK_PRESETS.map((p) => {
-                        const Icon = p.icon
-                        return (
+                    {/* Scan depth selector + Quick presets */}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-1.5 bg-slate-100/90 dark:bg-slate-950/90 p-1 rounded-full border border-slate-200 dark:border-slate-800">
+                        <span className="text-[11px] text-slate-400 px-2">عمق اسکن:</span>
+                        {[
+                          ['fast', 'سریع'],
+                          ['standard', 'استاندارد'],
+                          ['deep', 'عمیق محله‌ای'],
+                        ].map(([id, lbl]) => (
                           <button
-                            key={p.query}
+                            key={id}
                             type="button"
-                            onClick={() => {
-                              setQuery(p.query)
-                              setCity(p.city)
-                            }}
-                            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-500/15 hover:text-indigo-400 border border-slate-200 dark:border-slate-700/80 transition"
+                            onClick={() => setScanDepth(id)}
+                            className={`text-xs px-3 py-1 rounded-full font-bold transition ${
+                              scanDepth === id
+                                ? 'bg-indigo-600 text-white shadow'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                            }`}
                           >
-                            <Icon className="w-3.5 h-3.5" />
-                            {p.query} • {p.city}
+                            {lbl}
                           </button>
-                        )
-                      })}
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] text-slate-400 font-medium">پیشنهاد سریع:</span>
+                        {QUICK_PRESETS.map((p) => {
+                          const Icon = p.icon
+                          return (
+                            <button
+                              key={p.query}
+                              type="button"
+                              onClick={() => {
+                                setQuery(p.query)
+                                setCity(p.city)
+                              }}
+                              className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-500/15 hover:text-indigo-400 border border-slate-200 dark:border-slate-700/80 transition"
+                            >
+                              <Icon className="w-3.5 h-3.5" />
+                              {p.query} • {p.city}
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
                   </form>
 

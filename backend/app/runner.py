@@ -21,6 +21,7 @@ from .collectors import (
 from .database import (
     get_previous_fingerprints,
     get_settings,
+    get_tracked_crm_fingerprints,
     list_custom_vertical_sources,
     replace_job_leads,
     update_job,
@@ -46,7 +47,12 @@ async def run_discovery_job(
     city: str,
     sources: list[str],
     custom_domains: list[str] | None = None,
+    scan_depth: str = "standard",
 ) -> None:
+    depth = scan_depth if scan_depth in ("fast", "standard", "deep") else "standard"
+    if depth == "fast":
+        sources = [s for s in sources if s in ("ai_search", "maps_osm")] or ["ai_search", "maps_osm"]
+    ai_limit = 15 if depth == "fast" else (30 if depth == "deep" else 25)
     settings = get_settings(mask_secrets=False)
     timeout_sec = float(settings.get("request_timeout_sec", 18))
 
@@ -97,7 +103,9 @@ async def run_discovery_job(
 
                 try:
                     if src_id == "ai_search":
-                        found, meta = await collect_ai_web_search(query, city, settings, limit=25)
+                        found, meta = await collect_ai_web_search(
+                            query, city, settings, limit=ai_limit, scan_depth=depth
+                        )
                     elif src_id == "maps_osm":
                         found, meta = await collect_maps_osm(client, query, city, settings)
                     elif src_id == "maps_neshan":
@@ -175,14 +183,18 @@ async def run_discovery_job(
 
             merged.sort(key=lambda x: (x["score"], len(x.get("sources") or []), len(x.get("mobiles") or [])), reverse=True)
 
-            # 5. Diff mode against previous runs of same query+city
+            # 5. Global Cross-Scan Diff & CRM Duplicate Awareness
             prev_fps = get_previous_fingerprints(query, city, exclude_job_id=job_id)
+            tracked_map = get_tracked_crm_fingerprints()
             new_count = 0
-            if prev_fps:
-                for lead in merged:
-                    if lead.get("fingerprint") and lead["fingerprint"] not in prev_fps:
-                        lead["is_new_in_diff"] = True
-                        new_count += 1
+            for lead in merged:
+                fp = lead.get("fingerprint") or ""
+                if prev_fps and fp and fp not in prev_fps:
+                    lead["is_new_in_diff"] = True
+                    new_count += 1
+                # Carry over previous CRM tracking status so sales reps never call the same lead twice
+                if fp and fp in tracked_map and lead.get("lead_status", "new") == "new":
+                    lead["lead_status"] = tracked_map[fp]
 
             replace_job_leads(job_id, merged)
 

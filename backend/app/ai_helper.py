@@ -228,6 +228,7 @@ async def collect_ai_web_search(
     city: str,
     settings: dict[str, Any],
     limit: int = 20,
+    scan_depth: str = "standard",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Use OpenAI-compatible /v1/responses with web_search_preview to gather a clean,
     verified list of REAL individual businesses/professionals — just like asking ChatGPT.
@@ -282,6 +283,16 @@ async def collect_ai_web_search(
             f"با جستجو در صفحات اینستاگرام، گوگل مپ، نشان، بلد و دایرکتوری‌های محلی، **تا {limit} مورد دیگر** (ترجیحاً کسب‌وکارها و متخصصانی که **وب‌سایت شخصی ندارند** ولی شماره تماس یا پیج اینستاگرام فعال دارند) در حوزه «{query}» در شهر «{city}» پیدا کن.\n{base_rules}",
         ),
     ]
+
+    if scan_depth == "fast":
+        prompts = [prompts[0]]
+    elif scan_depth == "deep":
+        prompts.append(
+            (
+                "اسکن محله‌ای عمیق",
+                f"با جستجو بر اساس **مناطق، محله‌ها و خیابان‌های مختلف شهر «{city}»** (شمال، جنوب، شرق، غرب، مرکز)، **تا {limit} مورد جدید و تکراری‌نشده** در حوزه «{query}» پیدا کن که شماره تماس یا آدرس دقیق دارند.\n{base_rules}",
+            )
+        )
 
     async def _run_round(client: httpx.AsyncClient, round_label: str, prompt: str) -> list[dict[str, Any]]:
         try:
@@ -456,10 +467,11 @@ async def generate_outreach_message(
             if isinstance(res, list):
                 leads.extend(res)
 
+        depth_labels = {"fast": "سریع (۱ مرحله)", "standard": "استاندارد (۳ مرحله)", "deep": "عمیق محله‌ای (۴ مرحله)"}
         return leads, {
             "status": "done",
             "count": len(leads),
-            "note": f"اسکن عمیق ۳ مرحله‌ای AI ({model}) — عمومی + مراجع رسمی + بدون‌سایت‌ها",
+            "note": f"جستجوی AI ({model}) — {depth_labels.get(scan_depth, 'استاندارد')}",
         }
     except Exception as exc:
         return [], {

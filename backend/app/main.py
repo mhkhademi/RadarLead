@@ -57,6 +57,7 @@ app.add_middleware(
 class CreateJobRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=120)
     city: str = Field(..., min_length=2, max_length=80)
+    scan_depth: str = Field(default="standard")  # fast | standard | deep
     sources: list[str] = Field(
         default_factory=lambda: [
             "ai_search",
@@ -143,6 +144,7 @@ def create_and_start_job(req: CreateJobRequest, bg: BackgroundTasks) -> dict[str
             city=req.city.strip(),
             sources=valid_sources,
             custom_domains=[d.strip() for d in req.custom_domains if d.strip()],
+            scan_depth=req.scan_depth,
         ),
     )
     return get_job(job_id) or {"id": job_id}
