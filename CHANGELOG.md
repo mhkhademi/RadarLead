@@ -4,6 +4,15 @@
 
 ---
 
+## [1.7.0] - 2026-12-21
+### کارایی، تست خودکار و استقرار
+- **📄 صفحه‌بندی (`Pagination`) در جدول و کارت‌ها ([Pagination.jsx](frontend/src/components/Pagination.jsx)):** امکان انتخاب `۲۵` / `۵۰` / `۱۰۰` ردیف در هر صفحه برای عملکرد روان در اسکن‌های بزرگ.
+- **🧪 تست‌های خودکار واحد ([backend/tests/test_core.py](backend/tests/test_core.py)):** پوشش کامل `normalize`، `extractor`، `dedup`، `list_parser`، `security` (SSRF و Rate Limit) و `importer`.
+- **✅ GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):** اجرای خودکار تست‌های بک‌اند و بیلد تولیدی فرانت‌اند روی هر Push و Pull Request.
+- **🐳 استقرار اختیاری با Docker + `.env.example`:** افزودن `Dockerfile` چندمرحله‌ای، `docker-compose.yml` و `.env.example` برای اجرای تک‌دستوری روی لینوکس/مک/سرور.
+
+---
+
 ## [1.6.0] - 2026-12-21
 ### افزوده‌شده (فیچرهای پیشرفته و عمومی)
 - **📥 ایمپورت فایل `Excel / CSV` ([importer.py](backend/app/importer.py)):** آپلود لیست مشتریان قبلی (`POST /api/jobs/import`) و پردازش با همان موتور نرمال‌سازی، ادغام فازی و امتیازدهی رادار لید.

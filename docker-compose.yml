@@ -1,0 +1,15 @@
+services:
+  radar-lead:
+    build: .
+    container_name: radar-lead
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - radar_lead_data:/app/backend/app/data
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+
+volumes:
+  radar_lead_data:

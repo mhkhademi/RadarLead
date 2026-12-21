@@ -4,7 +4,8 @@
 
 **سامانه هوشمند کشف، پاکسازی و مدیریت لیدهای محلی در هر شهر و صنف**
 
-[![Version](https://img.shields.io/badge/Version-1.4.0-6366F1?style=for-the-badge)](./CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.7.0-6366F1?style=for-the-badge)](./CHANGELOG.md)
+[![CI](https://github.com/mhkhademi/RadarLead/actions/workflows/ci.yml/badge.svg)](https://github.com/mhkhademi/RadarLead/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
@@ -127,6 +128,12 @@ cd backend
 ```text
 http://127.0.0.1:8000
 ```
+
+### ۴. اجرای اختیاری با Docker (لینوکس / مک / سرور)
+```bash
+docker compose up -d --build
+```
+> روی ویندوز همچنان `start.bat` سریع‌ترین و ساده‌ترین روش است.
 
 ---
 

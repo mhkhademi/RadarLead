@@ -64,6 +64,7 @@ import SettingsView from './components/SettingsView'
 import RadarPulse from './components/RadarPulse'
 import CrmView from './components/CrmView'
 import AnalyticsPanel from './components/AnalyticsPanel'
+import Pagination from './components/Pagination'
 
 const DEFAULT_SOURCES = [
   'ai_search',
@@ -149,6 +150,8 @@ export default function App() {
   const [sortBy, setSortBy] = useState('hot_score') // hot_score | score | name | sources | mobile
   const [sortDir, setSortDir] = useState('desc')
   const [selectedIds, setSelectedIds] = useState(() => new Set())
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(25)
   const [toast, setToast] = useState(null) // { msg, type: 'success' | 'error' }
 
   const showToast = (msg, type = 'success') => {
@@ -466,6 +469,15 @@ export default function App() {
       return Number(b.score || 0) - Number(a.score || 0)
     })
   }, [leads, onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, tagFilter, filterText, sortBy, sortDir])
+
+  useEffect(() => {
+    setPage(1)
+  }, [onlyHot, onlyMobile, onlyNoSite, onlyIG, onlyNew, minScore, sourceFilter, tagFilter, filterText, pageSize, activeJob?.id])
+
+  const pagedLeads = useMemo(() => {
+    const start = (page - 1) * pageSize
+    return filteredLeads.slice(start, start + pageSize)
+  }, [filteredLeads, page, pageSize])
 
   const stats = useMemo(() => {
     const withMobile = leads.filter((l) => l.mobiles?.length > 0).length
@@ -1146,8 +1158,9 @@ export default function App() {
                 {viewMode === 'map' ? (
                   <LeadMap leads={filteredLeads} onSelectLead={setSelectedLead} />
                 ) : viewMode === 'cards' ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {filteredLeads.map((lead) => (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {pagedLeads.map((lead) => (
                       <div
                         key={lead.id}
                         onClick={() => setSelectedLead(lead)}
@@ -1199,7 +1212,16 @@ export default function App() {
                       </div>
                     ))}
                   </div>
+                    <Pagination
+                      page={page}
+                      pageSize={pageSize}
+                      totalItems={filteredLeads.length}
+                      onPageChange={setPage}
+                      onPageSizeChange={setPageSize}
+                    />
+                  </>
                 ) : (
+                  <>
                   <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/75 glass-card overflow-x-auto">
                     <table className="w-full text-right text-sm">
                       <thead className="bg-slate-50/80 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
@@ -1230,7 +1252,7 @@ export default function App() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                        {filteredLeads.map((lead) => (
+                        {pagedLeads.map((lead) => (
                           <tr
                             key={lead.id}
                             onClick={() => setSelectedLead(lead)}
@@ -1371,7 +1393,15 @@ export default function App() {
                         هیچ رکوردی با فیلترهای انتخاب‌شده مطابقت ندارد.
                       </div>
                     )}
-                  </div>
+                    </div>
+                    <Pagination
+                      page={page}
+                      pageSize={pageSize}
+                      totalItems={filteredLeads.length}
+                      onPageChange={setPage}
+                      onPageSizeChange={setPageSize}
+                    />
+                  </>
                 )}
               </section>
             )}
