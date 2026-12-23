@@ -1,6 +1,13 @@
 import React from 'react'
 import { ChevronRight, ChevronLeft } from 'lucide-react'
 import { formatFaNum } from '../api'
+import CustomSelect from './CustomSelect'
+
+const PAGE_SIZE_OPTIONS = [
+  { value: 25, label: '۲۵ در صفحه' },
+  { value: 50, label: '۵۰ در صفحه' },
+  { value: 100, label: '۱۰۰ در صفحه' },
+]
 
 export default function Pagination({ page, pageSize, totalItems, onPageChange, onPageSizeChange }) {
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
@@ -18,15 +25,13 @@ export default function Pagination({ page, pageSize, totalItems, onPageChange, o
       </div>
 
       <div className="flex items-center gap-2">
-        <select
+        <CustomSelect
           value={pageSize}
-          onChange={(e) => onPageSizeChange(Number(e.target.value))}
-          className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"
-        >
-          <option value={25}>۲۵ در صفحه</option>
-          <option value={50}>۵۰ در صفحه</option>
-          <option value={100}>۱۰۰ در صفحه</option>
-        </select>
+          onChange={(v) => onPageSizeChange(Number(v))}
+          options={PAGE_SIZE_OPTIONS}
+          dropUp
+          className="min-w-[126px]"
+        />
 
         <button
           type="button"

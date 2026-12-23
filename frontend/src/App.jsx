@@ -68,6 +68,7 @@ import Pagination from './components/Pagination'
 import SearchHero from './components/SearchHero'
 import LiveProgress from './components/LiveProgress'
 import HistoryView from './components/HistoryView'
+import CustomSelect from './components/CustomSelect'
 
 const DEFAULT_SOURCES = [
   'ai_search',
@@ -855,36 +856,36 @@ export default function App() {
                         فقط جدیدها
                       </button>
                     )}
-                    <select
+                    <CustomSelect
                       value={sourceFilter}
-                      onChange={(e) => setSourceFilter(e.target.value)}
-                      className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"
-                    >
-                      <option value="all">همه منابع</option>
-                      {Object.entries(SOURCE_META).map(([k, v]) => (
-                        <option key={k} value={k}>{v.label}</option>
-                      ))}
-                    </select>
-                    <select
+                      onChange={setSourceFilter}
+                      options={[
+                        { value: 'all', label: 'همه منابع' },
+                        ...Object.entries(SOURCE_META).map(([k, v]) => ({ value: k, label: v.label })),
+                      ]}
+                      className="min-w-[130px]"
+                    />
+                    <CustomSelect
                       value={minScore}
-                      onChange={(e) => setMinScore(Number(e.target.value))}
-                      className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs"
-                    >
-                      <option value={0}>هر امتیازی</option>
-                      <option value={40}>امتیاز ۴۰+</option>
-                      <option value={70}>امتیاز ۷۰+</option>
-                    </select>
+                      onChange={(v) => setMinScore(Number(v))}
+                      options={[
+                        { value: 0, label: 'هر امتیازی' },
+                        { value: 40, label: 'امتیاز ۴۰+' },
+                        { value: 70, label: 'امتیاز ۷۰+' },
+                      ]}
+                      className="min-w-[115px]"
+                    />
                     {allTags.length > 0 && (
-                      <select
+                      <CustomSelect
                         value={tagFilter}
-                        onChange={(e) => setTagFilter(e.target.value)}
-                        className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-indigo-500/40 px-2.5 py-1.5 text-xs text-indigo-300"
-                      >
-                        <option value="all">همه برچسب‌ها</option>
-                        {allTags.map((t) => (
-                          <option key={t} value={t}>{t}</option>
-                        ))}
-                      </select>
+                        onChange={setTagFilter}
+                        options={[
+                          { value: 'all', label: 'همه برچسب‌ها' },
+                          ...allTags.map((t) => ({ value: t, label: t })),
+                        ]}
+                        className="min-w-[130px]"
+                        buttonClassName="border-indigo-500/40 text-indigo-300"
+                      />
                     )}
                   </div>
 
@@ -1195,21 +1196,17 @@ export default function App() {
           >
             <Download className="w-3.5 h-3.5" /> CSV انتخاب‌شده
           </button>
-          <select
-            defaultValue=""
-            onChange={(e) => {
-              if (e.target.value) {
-                handleBulkStatus(e.target.value)
-                e.target.value = ''
-              }
+          <CustomSelect
+            value=""
+            placeholder="تغییر وضعیت دسته‌ای..."
+            onChange={(val) => {
+              if (val) handleBulkStatus(val)
             }}
-            className="text-xs px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-100"
-          >
-            <option value="">تغییر وضعیت دسته‌ای...</option>
-            {Object.entries(LEAD_STATUS_META).map(([k, v]) => (
-              <option key={k} value={k}>{v.label}</option>
-            ))}
-          </select>
+            options={Object.entries(LEAD_STATUS_META).map(([k, v]) => ({ value: k, label: v.label }))}
+            dropUp
+            className="min-w-[165px]"
+            buttonClassName="bg-slate-800 border-slate-700 text-slate-100"
+          />
           <button
             onClick={() => setSelectedIds(new Set())}
             className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400"
@@ -1278,19 +1275,27 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="text-[11px] text-slate-400">اسکن مبنا (قدیمی‌تر)</span>
-                <select value={diffBase} onChange={(e) => setDiffBase(e.target.value)} className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>{j.query} • {j.city} ({formatFaNum(j.merged_count)})</option>
-                  ))}
-                </select>
+                <CustomSelect
+                  value={diffBase}
+                  onChange={setDiffBase}
+                  options={jobs.map((j) => ({
+                    value: j.id,
+                    label: `${j.query} • ${j.city} (${formatFaNum(j.merged_count)})`,
+                  }))}
+                  className="w-full"
+                />
               </label>
               <label className="space-y-1">
                 <span className="text-[11px] text-slate-400">اسکن جدید</span>
-                <select value={diffTarget} onChange={(e) => setDiffTarget(e.target.value)} className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">
-                  {jobs.map((j) => (
-                    <option key={j.id} value={j.id}>{j.query} • {j.city} ({formatFaNum(j.merged_count)})</option>
-                  ))}
-                </select>
+                <CustomSelect
+                  value={diffTarget}
+                  onChange={setDiffTarget}
+                  options={jobs.map((j) => ({
+                    value: j.id,
+                    label: `${j.query} • ${j.city} (${formatFaNum(j.merged_count)})`,
+                  }))}
+                  className="w-full"
+                />
               </label>
             </div>
             <button onClick={handleRunDiff} disabled={diffBusy} className="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition">

@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser, Send } from 'lucide-react'
 import { apiDelete, apiGet, apiPost, apiPut, formatFaNum } from '../api'
+import CustomSelect from './CustomSelect'
+
+const LLM_PROVIDER_OPTIONS = [
+  { value: 'gemini', label: 'Google Gemini (پیشنهادی: gemini-2.5-flash)' },
+  { value: 'openai', label: 'OpenAI (gpt-4o-mini)' },
+  { value: 'openai_compatible', label: 'سازگار با OpenAI (Tooken Club / AvalAI / OpenRouter)' },
+  { value: 'none', label: 'غیرفعال (فقط منطق داخلی بدون API)' },
+]
 
 export default function SettingsView() {
   const [settings, setSettings] = useState(null)
@@ -132,16 +140,13 @@ export default function SettingsView() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <label className="space-y-1.5">
             <span className="text-xs text-slate-500 dark:text-slate-400">سرویس‌دهنده</span>
-            <select
+            <CustomSelect
               value={settings.llm_provider || 'gemini'}
-              onChange={(e) => updateField('llm_provider', e.target.value)}
-              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
-            >
-              <option value="gemini">Google Gemini (پیشنهادی: gemini-2.5-flash)</option>
-              <option value="openai">OpenAI (gpt-4o-mini)</option>
-              <option value="openai_compatible">سازگار با OpenAI (AvalAI / OpenRouter / GapGPT)</option>
-              <option value="none">غیرفعال (فقط منطق داخلی بدون API)</option>
-            </select>
+              onChange={(v) => updateField('llm_provider', v)}
+              options={LLM_PROVIDER_OPTIONS}
+              size="md"
+              className="w-full"
+            />
           </label>
           <label className="space-y-1.5">
             <span className="text-xs text-slate-500 dark:text-slate-400">نام مدل</span>
