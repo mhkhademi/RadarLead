@@ -1030,30 +1030,34 @@ export default function App() {
                                 className="w-4 h-4 rounded accent-indigo-600 cursor-pointer"
                               />
                             </td>
-                            <td className="py-3.5 px-4 max-w-[260px]">
-                              <div className="font-bold text-slate-900 dark:text-white truncate">
-                                {lead.name}
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                            <td className="py-3.5 px-4 max-w-[320px]">
+                              <div className="flex items-center gap-2 flex-nowrap">
+                                <span className="font-bold text-slate-900 dark:text-white truncate">
+                                  {lead.name}
+                                </span>
                                 {isHotProspect(lead) && (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500/20 to-rose-500/15 text-amber-400 border border-amber-500/35">
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gradient-to-l from-amber-500/20 to-rose-500/15 text-amber-400 border border-amber-500/35 shrink-0 whitespace-nowrap">
                                     <Flame className="w-3 h-3" /> لید داغ
                                   </span>
                                 )}
                                 {lead.is_new_in_diff && (
-                                  <span className="inline-block text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">
+                                  <span className="inline-block text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400 shrink-0 whitespace-nowrap">
                                     جدید
                                   </span>
                                 )}
-                                {(lead.tags || []).slice(0, 2).map((t) => (
-                                  <span
-                                    key={t}
-                                    className="inline-flex items-center gap-0.5 text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
-                                  >
-                                    <Tag className="w-2.5 h-2.5" /> {t}
-                                  </span>
-                                ))}
                               </div>
+                              {(lead.tags || []).length > 0 && (
+                                <div className="flex items-center gap-1 flex-wrap mt-1">
+                                  {(lead.tags || []).slice(0, 3).map((t) => (
+                                    <span
+                                      key={t}
+                                      className="inline-flex items-center gap-0.5 text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+                                    >
+                                      <Tag className="w-2.5 h-2.5" /> {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </td>
                             <td className="py-3.5 px-3 text-center">
                               <span
