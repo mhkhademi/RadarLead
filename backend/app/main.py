@@ -266,7 +266,7 @@ def api_delete_job(job_id: str) -> dict[str, Any]:
 async def stream_job_progress(job_id: str):
     async def event_gen():
         last_payload = ""
-        for _ in range(240):
+        for _ in range(900):  # up to ~12 minutes for deep multi-source scans
             job = get_job(job_id)
             if not job:
                 yield f"data: {json.dumps({'error': 'not_found'}, ensure_ascii=False)}\n\n"

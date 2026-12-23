@@ -217,6 +217,25 @@ export default function App() {
     }
     es.onerror = () => {
       es.close()
+      // Fallback polling so UI never freezes if SSE stream drops during long scans
+      const poll = async () => {
+        try {
+          const job = await apiGet(`/jobs/${jobId}`)
+          setActiveJob(job)
+          if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
+            loadJobs()
+            if (job.status === 'completed' || job.status === 'cancelled') {
+              const data = await apiGet(`/jobs/${jobId}/leads`)
+              setLeads(data.leads || [])
+            }
+          } else {
+            setTimeout(poll, 2000)
+          }
+        } catch {
+          setTimeout(poll, 3000)
+        }
+      }
+      setTimeout(poll, 1500)
     }
   }
 
