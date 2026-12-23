@@ -94,19 +94,20 @@ body {
   animation: pop-in 0.14s ease-out;
 }
 
-/* Sleek custom checkboxes replacing ugly default OS boxes */
+/* Sleek custom checkboxes replacing ugly default OS boxes (zero layout shift!) */
 input[type='checkbox'] {
   appearance: none;
   -webkit-appearance: none;
+  position: relative;
+  vertical-align: middle;
+  flex-shrink: 0;
   width: 1.05rem;
   height: 1.05rem;
   border-radius: 0.42rem;
   border: 1.5px solid rgba(100, 116, 139, 0.55);
   background-color: rgba(15, 23, 42, 0.25);
-  display: inline-grid;
-  place-content: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-image 0.15s ease;
 }
 
 input[type='checkbox']:hover {
@@ -121,11 +122,14 @@ input[type='checkbox']:checked {
 
 input[type='checkbox']:checked::after {
   content: '';
-  width: 0.55rem;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.54rem;
   height: 0.3rem;
   border-left: 2px solid #ffffff;
   border-bottom: 2px solid #ffffff;
-  transform: rotate(-45deg) translate(0.5px, -0.5px);
+  transform: translate(-50%, -62%) rotate(-45deg);
 }
 
 ::-webkit-scrollbar {
