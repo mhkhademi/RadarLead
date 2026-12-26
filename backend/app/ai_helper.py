@@ -72,6 +72,74 @@ OFFLINE_SYNONYMS: dict[str, tuple[list[str], list[str]]] = {
         ["آتلیه عکاسی", "استودیو عکاسی", "آتلیه عروس", "فیلمبرداری"],
         ["استخدام", "آموزش عکاسی"],
     ),
+    "پت شاپ": (
+        ["فروشگاه حیوانات خانگی", "لوازم حیوانات خانگی", "غذای سگ و گربه", "کلینیک دامپزشکی"],
+        ["آموزش نگهداری", "مقاله", "استخدام"],
+    ),
+    "دامپزشکی": (
+        ["کلینیک دامپزشکی", "بیمارستان دامپزشکی", "پت شاپ", "دامپزشک"],
+        ["مقاله", "استخدام", "کنکور"],
+    ),
+    "هتل": (
+        ["هتل آپارتمان", "اقامتگاه بومگردی", "مهمانسرا", "رزرو هتل"],
+        ["استخدام", "مقاله", "تاریخی"],
+    ),
+    "آژانس مسافرتی": (
+        ["دفتر خدمات مسافرتی", "آژانس هواپیمایی", "مجری تور", "بلیط هواپیما"],
+        ["استخدام", "مقاله"],
+    ),
+    "موبایل": (
+        ["فروشگاه موبایل", "گوشی فروشی", "تعمیرات موبایل", "لوازم جانبی موبایل"],
+        ["مقایسه", "بررسی", "دانلود", "استخدام"],
+    ),
+    "لوازم خانگی": (
+        ["فروشگاه لوازم خانگی", "نمایندگی لوازم خانگی", "لوازم آشپزخانه"],
+        ["استخدام", "تعمیرات خانگی", "مقاله"],
+    ),
+    "مبلمان": (
+        ["گالری مبل", "تولیدی مبل", "فروشگاه مبلمان", "صنایع چوب"],
+        ["استخدام", "مقاله"],
+    ),
+    "چاپخانه": (
+        ["خدمات چاپ", "چاپ افست", "چاپ دیجیتال", "کانون تبلیغاتی", "لیتوگرافی"],
+        ["استخدام", "آموزش فتوشاپ", "دانلود"],
+    ),
+    "بیمه": (
+        ["نمایندگی بیمه", "کارگزاری بیمه", "دفتر بیمه", "خدمات بیمه"],
+        ["استخدام", "آزمون نمایندگی", "مقاله"],
+    ),
+    "باربری": (
+        ["اتوبار", "حمل و نقل", "اسباب کشی", "شرکت باربری", "لجستیک"],
+        ["استخدام راننده", "مقاله"],
+    ),
+    "طراحی سایت": (
+        ["شرکت طراحی سایت", "آژانس دیجیتال مارکتینگ", "شرکت نرم افزاری", "خدمات سئو"],
+        ["آموزش", "استخدام", "قالب رایگان", "مقاله"],
+    ),
+    "کارخانه": (
+        ["تولیدی", "واحد تولیدی", "شرکت صنعتی", "تولیدکننده", "کارگاه تولیدی"],
+        ["استخدام", "واگذاری", "اجاره سوله", "مقاله"],
+    ),
+    "عمده فروشی": (
+        ["پخش عمده", "بنکداری", "شرکت پخش", "تامین کننده", "بازرگانی"],
+        ["استخدام", "مقاله"],
+    ),
+    "پوشاک": (
+        ["فروشگاه پوشاک", "بوتیک لباس", "مزون", "عمده فروشی پوشاک"],
+        ["استخدام", "آموزش خیاطی", "مقاله"],
+    ),
+    "آموزشگاه": (
+        ["آموزشگاه زبان", "آکادمی", "موسسه آموزشی", "کلاس خصوصی"],
+        ["استخدام مدرس", "دانلود جزوه", "مقاله"],
+    ),
+    "گلفروشی": (
+        ["گلسرا", "فروشگاه گل", "تشریفات گل", "سفارش گل"],
+        ["استخدام", "آموزش گل آرایی", "مقاله"],
+    ),
+    "طلافروشی": (
+        ["گالری طلا", "جواهری", "طلا و جواهر", "سکه و طلا"],
+        ["قیمت روز", "تحلیل بازار", "مقاله", "استخدام"],
+    ),
 }
 
 
@@ -223,6 +291,70 @@ def _extract_json_array(text: str) -> list[dict[str, Any]]:
     return []
 
 
+async def _call_web_search_llm(prompt: str, settings: dict[str, Any], timeout: float = 90.0) -> tuple[str, str]:
+    """Run a web-grounded search prompt across Gemini (`google_search`) OR OpenAI/Compatible (`/v1/responses`).
+    Returns (response_text, engine_or_error_tag).
+    """
+    api_key = (settings.get("llm_api_key") or "").strip()
+    base_url = (settings.get("llm_base_url") or "").strip().rstrip("/")
+    model = (settings.get("llm_model") or "").strip()
+    provider = (settings.get("llm_provider") or "none").lower()
+
+    if not api_key or provider == "none":
+        return "", "missing_key"
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            if provider == "gemini":
+                m_name = model or "gemini-2.5-flash"
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{m_name}:generateContent?key={api_key}"
+                payload = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "tools": [{"google_search": {}}],
+                    "generationConfig": {"temperature": 0.2},
+                }
+                r = await client.post(url, json=payload)
+                if r.status_code == 200:
+                    data = r.json()
+                    parts = (
+                        data.get("candidates", [{}])[0]
+                        .get("content", {})
+                        .get("parts", [])
+                    )
+                    text = "\n".join(p.get("text", "") for p in parts if p.get("text"))
+                    return text, f"gemini:{m_name}"
+                return "", f"gemini_http_{r.status_code}"
+
+            # OpenAI or OpenAI-compatible (/v1/responses with web_search_preview)
+            effective_base = base_url or "https://api.openai.com/v1"
+            m_name = model or "gpt-4o-mini"
+            responses_url = f"{effective_base}/responses"
+            r = await client.post(
+                responses_url,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": m_name,
+                    "tools": [{"type": "web_search_preview"}],
+                    "input": prompt,
+                },
+            )
+            if r.status_code != 200:
+                return "", f"responses_http_{r.status_code}"
+            data = r.json()
+            text_parts: list[str] = []
+            for o in data.get("output") or []:
+                if o.get("type") == "message":
+                    for c in o.get("content") or []:
+                        if c.get("type") == "output_text" and c.get("text"):
+                            text_parts.append(c["text"])
+            return "\n".join(text_parts), f"responses:{m_name}"
+    except Exception as exc:
+        return "", f"error:{str(exc)[:60]}"
+
+
 async def collect_ai_web_search(
     query: str,
     city: str,
@@ -230,9 +362,7 @@ async def collect_ai_web_search(
     limit: int = 20,
     scan_depth: str = "standard",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Use OpenAI-compatible /v1/responses with web_search_preview to gather a clean,
-    verified list of REAL individual businesses/professionals — just like asking ChatGPT.
-    """
+    """Run web-grounded AI search via Gemini (`google_search`) or OpenAI-compatible `/v1/responses`."""
     from .extractor import extract_contacts
     from .normalize import clean_domain
     from .database import get_cache, set_cache
@@ -240,18 +370,24 @@ async def collect_ai_web_search(
 
     api_key = (settings.get("llm_api_key") or "").strip()
     base_url = (settings.get("llm_base_url") or "").strip().rstrip("/")
-    model = (settings.get("llm_model") or "gpt-5.5").strip()
     provider = (settings.get("llm_provider") or "none").lower()
+    model = (settings.get("llm_model") or ("gemini-2.5-flash" if provider == "gemini" else "gpt-4o-mini")).strip()
 
-    if not api_key or provider == "none" or not base_url:
+    if not api_key or provider == "none":
         return [], {
             "status": "skipped",
             "count": 0,
-            "note": "کلید یا Base URL هوش مصنوعی در تنظیمات ثبت نشده است.",
+            "note": "کلید هوش مصنوعی در تنظیمات ثبت نشده است.",
+        }
+    if provider == "openai_compatible" and not base_url:
+        return [], {
+            "status": "skipped",
+            "count": 0,
+            "note": "Base URL برای سرویس‌دهنده سازگار با OpenAI ثبت نشده است.",
         }
 
     ai_ck = "ai_search:" + hashlib.sha1(
-        f"{normalize_persian(query).lower()}|{normalize_persian(city).lower()}|{scan_depth}|{model}".encode("utf-8")
+        f"{provider}|{normalize_persian(query).lower()}|{normalize_persian(city).lower()}|{scan_depth}|{model}".encode("utf-8")
     ).hexdigest()[:24]
     cached_ai = get_cache(ai_ck, ttl_sec=86400)
     if isinstance(cached_ai, list) and cached_ai:
@@ -260,9 +396,6 @@ async def collect_ai_web_search(
             "count": len(cached_ai),
             "note": f"جستجوی AI ({model}) — از کش ۲۴ ساعته (بدون مصرف اعتبار)",
         }
-
-    # Build /v1/responses endpoint cleanly
-    responses_url = f"{base_url}/responses"
 
     base_rules = f"""قوانین بسیار مهم:
 1. فقط نام **شخص یا کسب‌وکار واقعی** (مثلاً نام و نام خانوادگی وکیل، پزشک، مزون، کلینیک یا دفتر). هیچ عنوان صفحه‌ی لیستی، مقاله، انجمن، «بهترین‌ها» یا «لیست وکیل همدان» برنگردان.
@@ -307,32 +440,15 @@ async def collect_ai_web_search(
             )
         )
 
-    async def _run_round(client: httpx.AsyncClient, round_label: str, prompt: str) -> list[dict[str, Any]]:
-        try:
-            r = await client.post(
-                responses_url,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "tools": [{"type": "web_search_preview"}],
-                    "input": prompt,
-                },
-            )
-            if r.status_code != 200:
-                return []
-            data = r.json()
-            text_parts: list[str] = []
-            for o in data.get("output") or []:
-                if o.get("type") == "message":
-                    for c in o.get("content") or []:
-                        if c.get("type") == "output_text" and c.get("text"):
-                            text_parts.append(c["text"])
-            rows = _extract_json_array("\n".join(text_parts))
-        except Exception:
+    last_err_tag = ""
+
+    async def _run_round(round_label: str, prompt: str) -> list[dict[str, Any]]:
+        nonlocal last_err_tag
+        text, tag = await _call_web_search_llm(prompt, settings, timeout=90.0)
+        if not text:
+            last_err_tag = tag
             return []
+        rows = _extract_json_array(text)
 
         out: list[dict[str, Any]] = []
         for row in rows:
@@ -391,11 +507,10 @@ async def collect_ai_web_search(
         return out
 
     try:
-        async with httpx.AsyncClient(timeout=90.0) as client:
-            round_results = await asyncio.gather(
-                *[_run_round(client, lbl, pr) for lbl, pr in prompts],
-                return_exceptions=True,
-            )
+        round_results = await asyncio.gather(
+            *[_run_round(lbl, pr) for lbl, pr in prompts],
+            return_exceptions=True,
+        )
         leads: list[dict[str, Any]] = []
         for res in round_results:
             if isinstance(res, list):
@@ -403,12 +518,18 @@ async def collect_ai_web_search(
 
         if leads:
             set_cache(ai_ck, leads)
+        elif last_err_tag:
+            return [], {
+                "status": "limited",
+                "count": 0,
+                "note": f"جستجوی AI ({model}) پاسخی برنگرداند ({last_err_tag}).",
+            }
 
         depth_labels = {"fast": "سریع (۱ مرحله)", "standard": "استاندارد (۳ مرحله)", "deep": "عمیق محله‌ای (۴ مرحله)"}
         return leads, {
             "status": "done",
             "count": len(leads),
-            "note": f"جستجوی AI ({model}) — {depth_labels.get(scan_depth, 'استاندارد')}",
+            "note": f"جستجوی AI ({provider} / {model}) — {depth_labels.get(scan_depth, 'استاندارد')}",
         }
     except Exception as exc:
         return [], {
@@ -435,27 +556,31 @@ async def curate_leads_with_llm(
     if provider == "none" or not api_key:
         return leads
 
-    # Only review items that aren't already directly verified by ai_search, OR review all compactly (up to 100)
-    to_check = leads[:100]
-    compact = [
-        {
-            "id": i,
-            "name": l.get("name", ""),
-            "has_phone": bool(l.get("mobiles") or l.get("landlines")),
-            "address": (l.get("address") or "")[:60],
-            "source": l.get("primary_source", ""),
-        }
-        for i, l in enumerate(to_check)
-    ]
+    # Process ALL leads in batches so nothing past #100 is ever dropped silently.
+    batch_size = 80
+    curated: list[dict[str, Any]] = []
 
-    prompt = f"""تو یک فیلتر کیفیت بسیار سخت‌گیر برای دیتابیس مشتریان بالقوه (Lead Generation) هستی.
+    for start_idx in range(0, len(leads), batch_size):
+        batch = leads[start_idx : start_idx + batch_size]
+        compact = [
+            {
+                "id": i,
+                "name": l.get("name", ""),
+                "has_phone": bool(l.get("mobiles") or l.get("landlines")),
+                "address": (l.get("address") or "")[:60],
+                "source": l.get("primary_source", ""),
+            }
+            for i, l in enumerate(batch)
+        ]
+
+        prompt = f"""تو یک فیلتر کیفیت بسیار سخت‌گیر برای دیتابیس مشتریان بالقوه (Lead Generation) هستی.
 کاربر دنبال لیست واقعی و تمیزِ **افراد یا کسب‌وکارهای مستقل** در صنف «{query}» در شهر «{city}» است.
 
-از لیست کاندیداهای زیر، **فقط** مواردی را نگه دار که یک **شخص واقعی یا کسب‌وکار/دفتر/کلینیک/فروشگاه واقعی مرتبط با صنف «{query}»** هستند.
+از لیست کاندیداهای زیر، **فقط** مواردی را نگه دار که یک **شخص واقعی یا کسب‌وکار/دفتر/کلینیک/فروشگاه/شرکت واقعی مرتبط با صنف «{query}»** هستند.
 این موارد را بدون هیچ رحمی **حذف کن**:
 - تیترهای فوتر/منوی سایت‌ها (مثل خدمات کاربردی، نماد تجارت الکترونیک، وب‌سایت‌های مرتبط، اتوماسیون، تماس با ما)
 - نام خالی شهر یا کشور (مثل شهر همدان)
-- مقالات آموزشی، سوالات، عبارت‌های سئو (مثل راهی برای...، وکیل خوب چک در همدان، بهترین...، لیست...)
+- مقالات آموزشی، سوالات، عبارت‌های سئو (مثل راهی برای...، بهترین...، لیست...)
 - اصناف نامرتبط (مثل کارگزاری بیمه، بانک، سازمان دولتی وقتی کاربر صنف دیگری خواسته)
 - نهادهای صنفی یا کانون‌ها (مگر اینکه خود کاربر خواسته باشد)
 
@@ -470,28 +595,30 @@ async def curate_leads_with_llm(
 کاندیداها:
 {json.dumps(compact, ensure_ascii=False)}"""
 
-    raw = await _call_llm(prompt, settings, timeout=35.0)
-    parsed = _extract_json_block(raw)
-    if not parsed or not isinstance(parsed.get("keep"), list):
-        return leads
+        raw = await _call_llm(prompt, settings, timeout=35.0)
+        parsed = _extract_json_block(raw)
+        if not parsed or not isinstance(parsed.get("keep"), list):
+            # Fail-safe: keep batch unmodified if LLM call failed for this chunk
+            curated.extend(batch)
+            continue
 
-    keep_map: dict[int, str] = {}
-    for item in parsed["keep"]:
-        if isinstance(item, dict) and isinstance(item.get("id"), int):
-            cn = normalize_persian(str(item.get("clean_name") or "")).strip()
-            keep_map[item["id"]] = cn
+        keep_map: dict[int, str] = {}
+        for item in parsed["keep"]:
+            if isinstance(item, dict) and isinstance(item.get("id"), int):
+                cn = normalize_persian(str(item.get("clean_name") or "")).strip()
+                keep_map[item["id"]] = cn
 
-    # Safety guard: only apply if LLM returned a valid non-empty response
-    if not keep_map and len(to_check) > 0:
-        return leads
+        if not keep_map and len(batch) > 0:
+            curated.extend(batch)
+            continue
 
-    curated: list[dict[str, Any]] = []
-    for i, lead in enumerate(to_check):
-        if i in keep_map:
-            cleaned = keep_map[i]
-            if cleaned and len(cleaned) >= 3:
-                lead["name"] = cleaned[:120]
-            curated.append(lead)
+        for i, lead in enumerate(batch):
+            if i in keep_map:
+                cleaned = keep_map[i]
+                if cleaned and len(cleaned) >= 3:
+                    lead["name"] = cleaned[:120]
+                curated.append(lead)
+
     return curated
 
 
@@ -513,9 +640,10 @@ async def ai_targeted_source_search(
 
     api_key = (settings.get("llm_api_key") or "").strip()
     base_url = (settings.get("llm_base_url") or "").strip().rstrip("/")
-    model = (settings.get("llm_model") or "gpt-5.5").strip()
     provider = (settings.get("llm_provider") or "none").lower()
-    if not api_key or provider == "none" or not base_url:
+    if not api_key or provider == "none":
+        return []
+    if provider == "openai_compatible" and not base_url:
         return []
 
     dom_list = " ، ".join(domains)
@@ -533,32 +661,10 @@ async def ai_targeted_source_search(
   }}
 ]"""
 
-    try:
-        async with httpx.AsyncClient(timeout=65.0) as client:
-            r = await client.post(
-                f"{base_url}/responses",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "tools": [{"type": "web_search_preview"}],
-                    "input": prompt,
-                },
-            )
-            if r.status_code != 200:
-                return []
-            data = r.json()
-            text_parts: list[str] = []
-            for o in data.get("output") or []:
-                if o.get("type") == "message":
-                    for c in o.get("content") or []:
-                        if c.get("type") == "output_text" and c.get("text"):
-                            text_parts.append(c["text"])
-            rows = _extract_json_array("\n".join(text_parts))
-    except Exception:
+    text, _tag = await _call_web_search_llm(prompt, settings, timeout=65.0)
+    if not text:
         return []
+    rows = _extract_json_array(text)
 
     out: list[dict[str, Any]] = []
     allowed = {d.lower().replace("www.", "") for d in domains}

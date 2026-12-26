@@ -18,21 +18,24 @@ _GARBAGE_TITLE_RE = re.compile(
     r"نماد تجارت الکترونیک|اینماد|وب\s?سایت\s?های مرتبط|خدمات کاربردی|لینک\s?های مفید|"
     r"دسترسی سریع|منوی اصلی|تماس با ما|درباره ما|سیاست حریم خصوصی|"
     r"\bspan\b|\bdiv\b|\bclass=|\bi\s+span\b|"
-    r"وکالت در استان|وکیل در استان|وکیل در شهر|وکیل در میدان|مشاوره طلاق در|"
     r"شماره تماس و آدرس|آدرس و شماره|مراکز برتر|کلینیک های برتر|"
     r"سوالات متداول|استخدام|آزمون|مقاله|دانلود|ویکی‌پدیا|ویکی پدیا)",
     re.I,
 )
 
 _CLEAN_SUFFIX_RE = re.compile(
-    r"\s*(?:[:|–—»]\s*(?:خانه|صفحه اصلی|وبسایت رسمی|تماس با ما|درباره ما)|\+\s*شماره.*|\+\s*آدرس.*|[-–—]\s*وکیل\s+پایه\s+یک.*)$"
+    r"\s*(?:[:|–—»]\s*(?:خانه|صفحه اصلی|وبسایت رسمی|تماس با ما|درباره ما)|\+\s*شماره.*|\+\s*آدرس.*)$"
 )
 
 
-def _clean_display_name(raw: str, city: str = "") -> str:
+def _clean_display_name(raw: str, city: str = "", query: str = "") -> str:
     n = normalize_persian(raw or "").strip()
     n = re.sub(r"\.{2,}$", "", n).strip()
-    # Strip SEO prefix like "وکیل همدان- مصطفی نعمتی" -> "مصطفی نعمتی"
+    # Strip SEO prefix like "<query> <city>- <Business Name>"
+    if city and query:
+        c = re.escape(normalize_persian(city))
+        q = re.escape(normalize_persian(query))
+        n = re.sub(rf"^{q}\s+{c}\s*[-–—:|]\s*", "", n, flags=re.I).strip()
     if city:
         c = re.escape(normalize_persian(city))
         n = re.sub(rf"^(?:وکیل|دکتر|دندانپزشک|مزون|املاک|کافه|رستوران)\s+{c}\s*[-–—:|]\s*", "", n).strip()
@@ -42,26 +45,37 @@ def _clean_display_name(raw: str, city: str = "") -> str:
     return n[:120]
 
 
-def _is_garbage_lead(name: str, city: str) -> bool:
+def _is_garbage_lead(name: str, city: str, query: str = "") -> bool:
     if not name or len(name) < 3:
         return True
     if _GARBAGE_TITLE_RE.search(name):
         return True
-    # Drop association/directory homepages masquerading as a single lead
     low = normalize_persian(name).lower()
-    if any(
-        bad in low
-        for bad in (
-            "کانون وکلای دادگستری",
-            "مرکز وکلای قوه قضائیه",
-            "سازمان نظام پزشکی",
-            "اتحادیه ",
-        )
-    ):
+    # Drop association/guild homepages masquerading as a single lead (unless user searched for it)
+    q_low = normalize_persian(query).lower() if query else ""
+    if "اتحادیه" not in q_low and low.startswith("اتحادیه "):
         return True
-    # Drop literal "query city" style names like "وکیل همدان"
-    if city and low.replace(normalize_persian(city).lower(), "").strip(" -،:") in {
-        "",
+    if "کانون" not in q_low and "سازمان" not in q_low:
+        if any(
+            bad in low
+            for bad in (
+                "کانون وکلای دادگستری",
+                "مرکز وکلای قوه قضائیه",
+                "سازمان نظام پزشکی",
+                "اتاق اصناف",
+            )
+        ):
+            return True
+    # Drop literal "<query> <city>" or "<city>" titles for ANY profession
+    c_low = normalize_persian(city).lower() if city else ""
+    stripped = low
+    if c_low:
+        stripped = stripped.replace(c_low, "").strip(" -،:|/()")
+    if not stripped or stripped in {"در", "شهر", "استان"}:
+        return True
+    if q_low and stripped.replace(q_low, "").strip(" -،:|/()") in {"", "در", "شهر", "استان"}:
+        return True
+    if stripped in {
         "وکیل",
         "وکالت",
         "دکتر",
@@ -190,7 +204,7 @@ def _merge_two(target: dict[str, Any], incoming: dict[str, Any], match_conf: flo
         if not target.get("name") or len(target.get("name", "")) < 5:
             target["name"] = incoming["name"]
 
-    for list_field in ("mobiles", "landlines", "emails", "sources"):
+    for list_field in ("mobiles", "landlines", "emails", "sources", "signals"):
         merged = list(dict.fromkeys([*(target.get(list_field) or []), *(incoming.get(list_field) or [])]))
         target[list_field] = merged
 
@@ -231,17 +245,18 @@ def _merge_two(target: dict[str, Any], incoming: dict[str, Any], match_conf: flo
     target["confidence"] = round(max(float(target.get("confidence", 0.7)), match_conf), 2)
 
 
-def deduplicate_and_score(raw_leads: list[dict[str, Any]], city: str) -> list[dict[str, Any]]:
+def deduplicate_and_score(raw_leads: list[dict[str, Any]], city: str, query: str = "") -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = []
 
     for item in raw_leads:
-        name = _clean_display_name(item.get("name") or "", city=city)
-        if _is_garbage_lead(name, city):
+        item_city = normalize_persian(item.get("city") or city)
+        name = _clean_display_name(item.get("name") or "", city=item_city, query=query)
+        if _is_garbage_lead(name, item_city, query=query):
             continue
 
         candidate = dict(item)
         candidate["name"] = name
-        candidate["city"] = normalize_persian(item.get("city") or city)
+        candidate["city"] = item_city
         candidate["normalized_name"] = normalize_name_for_match(candidate["name"], candidate["city"])
         candidate.setdefault("sources", [candidate.get("primary_source", "web")])
         candidate.setdefault("source_urls", [])
