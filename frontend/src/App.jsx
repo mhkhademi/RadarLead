@@ -74,9 +74,12 @@ const DEFAULT_SOURCES = [
   'ai_search',
   'maps_osm',
   'maps_neshan',
+  'maps_balad',
   'google_serp',
   'vertical_sites',
   'directories',
+  'online_shops',
+  'b2b_hiring',
   'divar',
   'sheypoor',
 ]
@@ -93,9 +96,12 @@ const SOURCE_DETAILS = {
   ai_search: { title: 'جستجوی هوشمند AI', desc: 'لیست تمیز، واقعی و ساختاریافته با سرچ وب GPT', accent: 'from-indigo-500/25 to-purple-500/10 border-indigo-500/45 text-indigo-300' },
   maps_osm: { title: 'نقشه OpenStreetMap', desc: 'مختصات دقیق و نقاط محلی رایگان', accent: 'from-emerald-500/20 to-teal-500/5 border-emerald-500/30 text-emerald-400' },
   maps_neshan: { title: 'نقشه نشان', desc: 'دقیق‌ترین پایگاه کسب‌وکارهای ایران', accent: 'from-teal-500/20 to-cyan-500/5 border-teal-500/30 text-teal-400' },
+  maps_balad: { title: 'نقشه بلد', desc: 'جستجوی مکان‌ها و آدرس با API رسمی بلد', accent: 'from-lime-500/20 to-emerald-500/5 border-lime-500/30 text-lime-400' },
   google_serp: { title: 'جستجوی گوگل / وب', desc: 'شماره‌ها، سایت‌ها و اینستاگرام', accent: 'from-blue-500/20 to-indigo-500/5 border-blue-500/30 text-blue-400' },
   vertical_sites: { title: 'مراجع تخصصی صنف', desc: 'مرکز وکلا، دکتردکتر، دکترتو و...', accent: 'from-purple-500/20 to-fuchsia-500/5 border-purple-500/30 text-purple-400' },
   directories: { title: 'دایرکتوری‌های عمومی', desc: 'کتاب اول، بهترینو، رسمیو و بیزای', accent: 'from-amber-500/20 to-orange-500/5 border-amber-500/30 text-amber-400' },
+  online_shops: { title: 'فروشگاه‌های آنلاین', desc: 'کشف آنلاین‌شاپ‌ها از ترب، ایمالز و باسلام', accent: 'from-fuchsia-500/20 to-pink-500/5 border-fuchsia-500/30 text-fuchsia-400' },
+  b2b_hiring: { title: 'شرکت‌های B2B / استخدام', desc: 'رسمیو، لینکدین، جابینجا و جاب‌ویژن (شرکت‌های در حال رشد)', accent: 'from-violet-500/20 to-indigo-500/5 border-violet-500/30 text-violet-400' },
   divar: { title: 'دیوار', desc: 'آگهی‌های خدمات و کسب‌وکارهای محلی', accent: 'from-rose-500/20 to-pink-500/5 border-rose-500/30 text-rose-400' },
   sheypoor: { title: 'شیپور', desc: 'آگهی‌های محلی و اطلاعات تماس', accent: 'from-sky-500/20 to-blue-500/5 border-sky-500/30 text-sky-400' },
 }
@@ -133,6 +139,7 @@ export default function App() {
   const [minScore, setMinScore] = useState(0)
   const [sourceFilter, setSourceFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState('all')
+  const [signalFilter, setSignalFilter] = useState('all')
   const [crmCount, setCrmCount] = useState(0)
   const [crmRefresh, setCrmRefresh] = useState(0)
 
@@ -464,6 +471,7 @@ export default function App() {
       if (minScore > 0 && Number(l.score || 0) < minScore) return false
       if (sourceFilter !== 'all' && !(l.sources || []).includes(sourceFilter)) return false
       if (tagFilter !== 'all' && !(l.tags || []).includes(tagFilter)) return false
+      if (signalFilter !== 'all' && !(l.signals || []).includes(signalFilter)) return false
       if (filterText.trim()) {
         const q = filterText.trim().toLowerCase()
         const hay = `${l.name} ${l.address} ${(l.mobiles || []).join(' ')} ${(l.landlines || []).join(' ')}`.toLowerCase()
@@ -864,6 +872,22 @@ export default function App() {
                         ...Object.entries(SOURCE_META).map(([k, v]) => ({ value: k, label: v.label })),
                       ]}
                       className="min-w-[130px]"
+                    />
+                    <CustomSelect
+                      value={signalFilter}
+                      onChange={setSignalFilter}
+                      options={[
+                        { value: 'all', label: 'همه سیگنال‌ها' },
+                        { value: 'no_site_has_mobile', label: 'بدون سایت + موبایل' },
+                        { value: 'no_site_has_ig', label: 'بدون سایت + اینستا' },
+                        { value: 'ssl_missing', label: 'سایت بدون SSL' },
+                        { value: 'slow_site', label: 'سایت کند' },
+                        { value: 'has_enamad', label: 'دارای اینماد' },
+                        { value: 'has_payment', label: 'درگاه پرداخت' },
+                        { value: 'hiring_growth', label: 'در حال استخدام (رشد)' },
+                        { value: 'online_shop', label: 'فروشگاه آنلاین' },
+                      ]}
+                      className="min-w-[140px]"
                     />
                     <CustomSelect
                       value={minScore}

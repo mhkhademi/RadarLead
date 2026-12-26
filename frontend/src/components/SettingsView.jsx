@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser, Send } from 'lucide-react'
+import { Save, KeyRound, Globe, ShieldCheck, Plus, Trash2, CheckCircle2, Database, Download, Upload, Sparkles, Eraser, Send, CalendarClock } from 'lucide-react'
 import { apiDelete, apiGet, apiPost, apiPut, formatFaNum } from '../api'
 import CustomSelect from './CustomSelect'
 
@@ -19,6 +19,8 @@ export default function SettingsView() {
   const [testMsg, setTestMsg] = useState('')
   const [saved, setSaved] = useState(false)
   const [newV, setNewV] = useState({ vertical_key: '', vertical_label: '', domain: '', site_name: '' })
+  const [schedules, setSchedules] = useState([])
+  const [newSch, setNewSch] = useState({ query: '', city: '', interval_days: 7, scan_depth: 'standard' })
   const restoreInputRef = useRef(null)
 
   const loadDbHealth = () => {
@@ -28,6 +30,7 @@ export default function SettingsView() {
   useEffect(() => {
     apiGet('/settings').then(setSettings).catch(() => {})
     apiGet('/meta').then((m) => setCustomVerticals(m.custom_vertical_sources || [])).catch(() => {})
+    apiGet('/schedules').then(setSchedules).catch(() => {})
     loadDbHealth()
   }, [])
 
@@ -114,6 +117,24 @@ export default function SettingsView() {
     setCustomVerticals((prev) => prev.filter((x) => x.id !== id))
   }
 
+  const handleAddSchedule = async (e) => {
+    e.preventDefault()
+    if (!newSch.query.trim() || !newSch.city.trim()) return
+    const added = await apiPost('/schedules', {
+      query: newSch.query.trim(),
+      city: newSch.city.trim(),
+      interval_days: Number(newSch.interval_days) || 7,
+      scan_depth: newSch.scan_depth || 'standard',
+    })
+    setSchedules((prev) => [added, ...prev])
+    setNewSch({ query: '', city: '', interval_days: 7, scan_depth: 'standard' })
+  }
+
+  const handleDeleteSchedule = async (id) => {
+    await apiDelete(`/schedules/${id}`)
+    setSchedules((prev) => prev.filter((x) => x.id !== id))
+  }
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
       <div className="flex items-center justify-between">
@@ -191,7 +212,7 @@ export default function SettingsView() {
         <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
           <Globe className="w-4 h-4" /> جستجوی گوگل و نقشه‌ها (اختیاری برای پایداری و سرعت بالاتر)
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <label className="space-y-1.5">
             <span className="text-xs text-slate-500 dark:text-slate-400">
               Serper API Key (گوگل) {settings.serper_api_key_set && <span className="text-emerald-400">(ثبت شده)</span>}
@@ -215,6 +236,19 @@ export default function SettingsView() {
               value={settings.neshan_api_key || ''}
               onChange={(e) => updateField('neshan_api_key', e.target.value)}
               placeholder="کلید platform.neshan.org"
+              className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-xs text-slate-500 dark:text-slate-400">
+              Balad API Key (نقشه بلد) {settings.balad_api_key_set && <span className="text-emerald-400">(ثبت شده)</span>}
+            </span>
+            <input
+              type="password"
+              dir="ltr"
+              value={settings.balad_api_key || ''}
+              onChange={(e) => updateField('balad_api_key', e.target.value)}
+              placeholder="کلید services.balad.ir"
               className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2.5 text-sm"
             />
           </label>
@@ -421,6 +455,71 @@ export default function SettingsView() {
         {dbMsg && (
           <div className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 rounded-xl">
             {dbMsg}
+          </div>
+        )}
+      </section>
+
+      {/* Scheduled Recurring Scans */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex items-center gap-2 text-indigo-400 font-bold text-sm">
+          <CalendarClock className="w-4 h-4" /> اسکن زمان‌بندی‌شده (هفتگی / ماهانه)
+        </div>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          تا زمانی که برنامه روی سیستم یا سرور باز است، این اسکن‌ها به‌صورت خودکار در بازه مشخص اجرا شده و اگر بات تلگرام یا وب‌هوک فعال باشد، خلاصه لیدهای جدید ارسال می‌شود.
+        </p>
+        <form onSubmit={handleAddSchedule} className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
+          <input
+            type="text"
+            value={newSch.query}
+            onChange={(e) => setNewSch((p) => ({ ...p, query: e.target.value }))}
+            placeholder="صنف (مثلاً: دندانپزشک)"
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          />
+          <input
+            type="text"
+            value={newSch.city}
+            onChange={(e) => setNewSch((p) => ({ ...p, city: e.target.value }))}
+            placeholder="شهر (مثلاً: همدان، تهران)"
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          />
+          <select
+            value={newSch.interval_days}
+            onChange={(e) => setNewSch((p) => ({ ...p, interval_days: Number(e.target.value) }))}
+            className="rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs"
+          >
+            <option value={1}>روزانه</option>
+            <option value={7}>هفتگی (هر ۷ روز)</option>
+            <option value={30}>ماهانه (هر ۳۰ روز)</option>
+          </select>
+          <button
+            type="submit"
+            className="flex items-center justify-center gap-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 transition"
+          >
+            <Plus className="w-3.5 h-3.5" /> ثبت زمان‌بندی
+          </button>
+        </form>
+        {schedules.length > 0 && (
+          <div className="space-y-1.5 pt-2">
+            {schedules.map((sc) => (
+              <div
+                key={sc.id}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+              >
+                <div>
+                  <span className="font-bold text-slate-800 dark:text-slate-100">{sc.query}</span>
+                  <span className="mx-2 text-slate-400">•</span>
+                  <span className="text-emerald-400">{sc.city}</span>
+                  <span className="mx-2 text-slate-400">•</span>
+                  <span className="text-indigo-400">هر {formatFaNum(sc.interval_days)} روز</span>
+                </div>
+                <button
+                  onClick={() => handleDeleteSchedule(sc.id)}
+                  className="text-rose-400 hover:text-rose-300 p-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </section>

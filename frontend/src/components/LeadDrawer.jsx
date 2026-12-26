@@ -19,7 +19,7 @@ import {
   Tag,
   Plus,
 } from 'lucide-react'
-import { apiPost, formatPhone, isHotProspect, LEAD_STATUS_META, SOURCE_META, scoreColor } from '../api'
+import { apiPost, formatPhone, getSignalMeta, isHotProspect, LEAD_STATUS_META, SOURCE_META, scoreColor } from '../api'
 
 const TAG_PRESETS = ['VIP', 'پاسخ نداد', 'تماس مجدد', 'تأمین‌کننده']
 
@@ -126,6 +126,17 @@ export default function LeadDrawer({ lead, onClose, onSave }) {
                   <Lock className="w-3 h-3" /> شماره مخفی در آگهی
                 </span>
               )}
+              {(lead.signals || []).map((sig) => {
+                const sm = getSignalMeta(sig)
+                return (
+                  <span
+                    key={sig}
+                    className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${sm.color}`}
+                  >
+                    {sm.label}
+                  </span>
+                )
+              })}
             </div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white leading-snug">
               {lead.name}

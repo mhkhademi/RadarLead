@@ -79,7 +79,7 @@ export default function SearchHero({
                   type="text"
                   value={city}
                   onChange={(e) => onCityChange(e.target.value)}
-                  placeholder="شهر (مثلاً: همدان، تهران)"
+                  placeholder="شهر یا چند شهر (مثلاً: همدان، ملایر)"
                   className="w-full rounded-xl bg-transparent pr-10 pl-3 py-3 text-sm font-medium focus:outline-none placeholder:text-slate-400"
                 />
               </div>
