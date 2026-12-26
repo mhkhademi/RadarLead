@@ -189,9 +189,22 @@ def init_db() -> None:
                     is_new_in_diff INTEGER NOT NULL DEFAULT 0,
                     needs_login_for_contact INTEGER NOT NULL DEFAULT 0,
                     fingerprint TEXT DEFAULT '',
+                    signals TEXT NOT NULL DEFAULT '[]',
+                    tags TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     FOREIGN KEY (job_id) REFERENCES jobs(id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS schedules (
+                    id TEXT PRIMARY KEY,
+                    query TEXT NOT NULL,
+                    city TEXT NOT NULL,
+                    scan_depth TEXT NOT NULL DEFAULT 'standard',
+                    interval_days INTEGER NOT NULL DEFAULT 7,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    last_run_at TEXT,
+                    created_at TEXT NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS custom_vertical_sources (
@@ -224,6 +237,9 @@ def init_db() -> None:
             lead_cols = {r[1] for r in conn.execute("PRAGMA table_info(leads)").fetchall()}
             if "tags" not in lead_cols:
                 conn.execute("ALTER TABLE leads ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'")
+                conn.commit()
+            if "signals" not in lead_cols:
+                conn.execute("ALTER TABLE leads ADD COLUMN signals TEXT NOT NULL DEFAULT '[]'")
                 conn.commit()
             _migrate_plaintext_secrets_and_cleanup(conn)
         finally:
@@ -736,6 +752,8 @@ def replace_job_leads(job_id: str, leads: list[dict[str, Any]]) -> None:
                 1 if lead.get("is_new_in_diff") else 0,
                 1 if lead.get("needs_login_for_contact") else 0,
                 fp,
+                json.dumps(list(dict.fromkeys(lead.get("signals") or [])), ensure_ascii=False),
+                json.dumps(list(dict.fromkeys(lead.get("tags") or [])), ensure_ascii=False),
                 now,
                 now,
             )
@@ -755,8 +773,8 @@ def replace_job_leads(job_id: str, leads: list[dict[str, Any]]) -> None:
                         whatsapp, eitaa, rubika, bale, linkedin, description,
                         sources, source_urls, primary_source, score, confidence,
                         lead_status, notes, is_new_in_diff, needs_login_for_contact,
-                        fingerprint, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        fingerprint, signals, tags, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     rows,
                 )
@@ -767,7 +785,7 @@ def replace_job_leads(job_id: str, leads: list[dict[str, Any]]) -> None:
 
 def _row_to_lead(row: sqlite3.Row) -> dict[str, Any]:
     d = dict(row)
-    for k in ("mobiles", "landlines", "emails", "sources", "source_urls", "tags"):
+    for k in ("mobiles", "landlines", "emails", "sources", "source_urls", "tags", "signals"):
         if k in d:
             try:
                 d[k] = json.loads(d[k])
@@ -959,5 +977,63 @@ def delete_custom_vertical_source(source_id: int) -> bool:
             cur = conn.execute("DELETE FROM custom_vertical_sources WHERE id = ?", (source_id,))
             conn.commit()
             return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Scheduled recurring scans (weekly / monthly)
+# ---------------------------------------------------------------------------
+def list_schedules() -> list[dict[str, Any]]:
+    with _lock:
+        conn = get_conn()
+        try:
+            rows = conn.execute("SELECT * FROM schedules ORDER BY created_at DESC").fetchall()
+        finally:
+            conn.close()
+    return [{**dict(r), "enabled": bool(r["enabled"])} for r in rows]
+
+
+def create_schedule(
+    schedule_id: str, query: str, city: str, scan_depth: str = "standard", interval_days: int = 7
+) -> dict[str, Any]:
+    now = _utc_now()
+    safe_depth = scan_depth if scan_depth in ("fast", "standard", "deep") else "standard"
+    safe_interval = max(1, min(int(interval_days), 90))
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO schedules (id, query, city, scan_depth, interval_days, enabled, created_at)
+                VALUES (?, ?, ?, ?, ?, 1, ?)
+                """,
+                (schedule_id, query.strip(), city.strip(), safe_depth, safe_interval, now),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+        finally:
+            conn.close()
+    return {**dict(row), "enabled": bool(row["enabled"])}
+
+
+def delete_schedule(schedule_id: str) -> bool:
+    with _lock:
+        conn = get_conn()
+        try:
+            cur = conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def mark_schedule_run(schedule_id: str) -> None:
+    now = _utc_now()
+    with _lock:
+        conn = get_conn()
+        try:
+            conn.execute("UPDATE schedules SET last_run_at = ? WHERE id = ?", (now, schedule_id))
+            conn.commit()
         finally:
             conn.close()

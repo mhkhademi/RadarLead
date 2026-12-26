@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +22,10 @@ from .database import (
     clear_search_cache,
     create_db_backup_bytes,
     create_job,
+    create_schedule,
     delete_custom_vertical_source,
     delete_job,
+    delete_schedule,
     get_crm_leads,
     get_db_health,
     get_job,
@@ -31,6 +35,8 @@ from .database import (
     init_db,
     list_custom_vertical_sources,
     list_jobs,
+    list_schedules,
+    mark_schedule_run,
     optimize_db,
     restore_db_from_bytes,
     update_lead,
@@ -44,7 +50,64 @@ from .vertical_registry import GENERAL_DIRECTORIES, VERTICAL_REGISTRY
 
 init_db()
 
-app = FastAPI(title="Radar Lead API", version="1.0.0")
+async def _scheduler_loop() -> None:
+    """Lightweight in-process scheduler checking due recurring scans every 60s."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            now = datetime.now(timezone.utc)
+            for sch in list_schedules():
+                if not sch.get("enabled"):
+                    continue
+                last_raw = sch.get("last_run_at")
+                due = True
+                if last_raw:
+                    try:
+                        last_dt = datetime.fromisoformat(last_raw)
+                        if last_dt.tzinfo is None:
+                            last_dt = last_dt.replace(tzinfo=timezone.utc)
+                        elapsed_days = (now - last_dt).total_seconds() / 86400.0
+                        due = elapsed_days >= float(sch.get("interval_days", 7))
+                    except Exception:
+                        due = True
+                if not due:
+                    continue
+                job_id = str(uuid.uuid4())
+                default_sources = list(SOURCE_LABELS.keys())
+                create_job(
+                    {
+                        "id": job_id,
+                        "query": sch["query"],
+                        "city": sch["city"],
+                        "sources": default_sources,
+                        "status": "queued",
+                        "progress": 0,
+                    }
+                )
+                mark_schedule_run(sch["id"])
+                asyncio.create_task(
+                    run_discovery_job(
+                        job_id=job_id,
+                        query=sch["query"],
+                        city=sch["city"],
+                        sources=default_sources,
+                        scan_depth=sch.get("scan_depth", "standard"),
+                    )
+                )
+        except Exception:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(_scheduler_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="Radar Lead API", version="1.9.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -106,9 +169,13 @@ class CreateJobRequest(BaseModel):
         default_factory=lambda: [
             "ai_search",
             "maps_osm",
+            "maps_neshan",
+            "maps_balad",
             "google_serp",
             "vertical_sites",
             "directories",
+            "online_shops",
+            "b2b_hiring",
             "divar",
             "sheypoor",
         ]
@@ -137,6 +204,13 @@ class AddVerticalSourceRequest(BaseModel):
     vertical_label: str = Field(..., min_length=1, max_length=60)
     domain: str = Field(..., min_length=3, max_length=120)
     site_name: str = Field(..., min_length=1, max_length=80)
+
+
+class CreateScheduleRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=120)
+    city: str = Field(..., min_length=2, max_length=80)
+    scan_depth: str = Field(default="standard")
+    interval_days: int = Field(default=7, ge=1, le=90)
 
 
 @app.get("/api/health")
@@ -534,6 +608,30 @@ def api_delete_vertical(source_id: int) -> dict[str, Any]:
     ok = delete_custom_vertical_source(source_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Not found")
+    return {"deleted": True}
+
+
+@app.get("/api/schedules")
+def api_list_schedules() -> list[dict[str, Any]]:
+    return list_schedules()
+
+
+@app.post("/api/schedules")
+def api_create_schedule(req: CreateScheduleRequest) -> dict[str, Any]:
+    return create_schedule(
+        schedule_id=str(uuid.uuid4()),
+        query=req.query,
+        city=req.city,
+        scan_depth=req.scan_depth,
+        interval_days=req.interval_days,
+    )
+
+
+@app.delete("/api/schedules/{schedule_id}")
+def api_delete_schedule(schedule_id: str) -> dict[str, Any]:
+    ok = delete_schedule(schedule_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Schedule not found")
     return {"deleted": True}
 
 

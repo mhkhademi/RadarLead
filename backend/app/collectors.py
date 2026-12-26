@@ -514,12 +514,206 @@ async def _expand_search_item(
     ]
 
 
+def _parse_balad_point(cp: Any, geom: Any = None) -> tuple[float | None, float | None]:
+    """Parse Balad `center_point` which may be `[lng, lat]` list or `{"lat": ..., "lng": ...}` dict."""
+    if isinstance(cp, dict):
+        if cp.get("lat") is not None and cp.get("lng") is not None:
+            return float(cp["lat"]), float(cp["lng"])
+    elif isinstance(cp, (list, tuple)) and len(cp) >= 2:
+        try:
+            return float(cp[1]), float(cp[0])
+        except (TypeError, ValueError):
+            pass
+    if isinstance(geom, dict):
+        coords = geom.get("coordinates")
+        if isinstance(coords, list) and coords:
+            first = coords[0]
+            if isinstance(first, (list, tuple)) and len(first) >= 2:
+                try:
+                    return float(first[1]), float(first[0])
+                except (TypeError, ValueError):
+                    pass
+    return None, None
+
+
+async def collect_maps_balad(
+    client: httpx.AsyncClient,
+    query: str,
+    city: str,
+    settings: dict[str, Any],
+    scan_depth: str = "standard",
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Collect local businesses from official Balad Place Search API v5 (with web-index fallback).
+
+    Docs: https://services.balad.ir/dashboard/docs/llms/search.md
+    NOTE: Balad API `camera` expects `longitude,latitude` order.
+    """
+    api_key = (settings.get("balad_api_key") or "").strip()
+    leads: list[dict[str, Any]] = []
+    limit = 30 if scan_depth == "deep" else 20
+
+    if not api_key:
+        # Web index fallback even when user hasn't entered a Balad API key
+        items, _eng = await _web_search_items(client, f"site:balad.ir {query} {city}", settings, limit=12)
+        for it in items:
+            title = re.split(r"\s[-|–—]\s", it.get("title", ""))[0].strip()
+            if not title:
+                continue
+            leads.append(
+                _make_lead(
+                    name=title,
+                    city=city,
+                    source_id="maps_balad",
+                    source_label="نقشه بلد (ایندکس وب)",
+                    url=it.get("url", ""),
+                    category=query,
+                    description=it.get("snippet", ""),
+                )
+            )
+        if leads:
+            return leads, {"status": "done", "count": len(leads), "note": "نقشه بلد (از ایندکس وب)"}
+        return [], {
+            "status": "skipped",
+            "count": 0,
+            "note": "کلید API بلد در تنظیمات ثبت نشده است.",
+        }
+
+    headers = {"Authorization": f"Bearer {api_key}"}
+    try:
+        # 1. Geocode city center via Balad v5 geocoding (fallback to Nominatim, then Tehran)
+        lat, lng = 35.6892, 51.3890
+        try:
+            g_r = await client.get(
+                "https://search.services.balad.ir/v5/geocoding/",
+                params={"text": city, "camera": f"{lng},{lat}"},
+                headers=headers,
+                timeout=10.0,
+            )
+            if g_r.status_code == 200:
+                g_results = (g_r.json() or {}).get("results") or []
+                if g_results:
+                    glat, glng = _parse_balad_point(g_results[0].get("center_point"), g_results[0].get("geometry"))
+                    if glat is not None and glng is not None:
+                        lat, lng = glat, glng
+        except Exception:
+            pass
+
+        # If geocoding didn't move off Tehran for a non-Tehran city, try Nominatim bbox center
+        if (lat, lng) == (35.6892, 51.3890) and "تهران" not in normalize_persian(city):
+            try:
+                nom_r = await client.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": f"{city}, ایران", "format": "json", "limit": 1},
+                    headers={"User-Agent": "RadarLeadLocalDiscovery/1.0"},
+                    timeout=10.0,
+                )
+                if nom_r.status_code == 200 and nom_r.json():
+                    lat = float(nom_r.json()[0]["lat"])
+                    lng = float(nom_r.json()[0]["lon"])
+            except Exception:
+                pass
+
+        # 2. Query Balad Place Search API v5 (camera = lng,lat)
+        search_terms = [f"{query} {city}"]
+        if scan_depth == "deep":
+            search_terms.extend([f"{query} {city} مرکز", f"{query} {city} شمال", f"{query} {city} غرب"])
+
+        seen_ids: set[str] = set()
+        api_error = ""
+        for term in search_terms:
+            r = await client.get(
+                "https://search.services.balad.ir/v5/service/",
+                params={
+                    "text": term,
+                    "camera": f"{lng},{lat}",
+                    "limit": limit,
+                },
+                headers=headers,
+                timeout=14.0,
+            )
+            if r.status_code != 200:
+                api_error = f"HTTP {r.status_code}"
+                continue
+            payload = r.json() or {}
+            for item in payload.get("results") or []:
+                item_id = str(item.get("id") or "")
+                if item_id and item_id in seen_ids:
+                    continue
+                item_type = str(item.get("type") or "").lower()
+                # Skip pure geographic regions (city/county/neighborhood/road) so we only keep real businesses/POIs
+                if item_type in ("city", "county", "neighborhood", "road", "road_intersection", "roundabout"):
+                    continue
+                title = (item.get("maintext") or item.get("title") or "").strip()
+                if not title:
+                    continue
+                if item_id:
+                    seen_ids.add(item_id)
+                subtitle = (item.get("subtitle") or "").strip()
+                hood = (item.get("neighborhood_name") or "").strip()
+                address = subtitle or hood
+                if hood and hood not in address:
+                    address = f"{address}، {hood}" if address else hood
+                ilat, ilng = _parse_balad_point(item.get("center_point"), item.get("geometry"))
+                balad_url = (
+                    f"https://balad.ir/p/{item_id}"
+                    if item_id
+                    else (f"https://balad.ir/location?latitude={ilat}&longitude={ilng}" if ilat and ilng else "https://balad.ir")
+                )
+                leads.append(
+                    _make_lead(
+                        name=title,
+                        city=city,
+                        source_id="maps_balad",
+                        source_label="نقشه بلد",
+                        url=balad_url,
+                        address=address,
+                        category=query,
+                        description=f"{subtitle} {hood}".strip(),
+                        lat=ilat,
+                        lng=ilng,
+                    )
+                )
+
+        if leads:
+            return leads, {
+                "status": "done",
+                "count": len(leads),
+                "note": "استخراج موفق از API رسمی نقشه بلد (v5)",
+            }
+
+        # Fallback to web index if API returned 0 or error
+        items, _eng = await _web_search_items(client, f"site:balad.ir {query} {city}", settings, limit=12)
+        for it in items:
+            title = re.split(r"\s[-|–—]\s", it.get("title", ""))[0].strip()
+            if not title:
+                continue
+            leads.append(
+                _make_lead(
+                    name=title,
+                    city=city,
+                    source_id="maps_balad",
+                    source_label="نقشه بلد (ایندکس وب)",
+                    url=it.get("url", ""),
+                    category=query,
+                    description=it.get("snippet", ""),
+                )
+            )
+        if leads:
+            return leads, {"status": "done", "count": len(leads), "note": "نقشه بلد (جایگزین ایندکس وب)"}
+        if api_error:
+            return [], {"status": "limited", "count": 0, "note": f"پاسخ API بلد: {api_error}"}
+        return [], {"status": "done", "count": 0, "note": "موردی در نقشه بلد یافت نشد."}
+    except Exception as exc:
+        return leads, {"status": "error", "count": len(leads), "note": f"خطا در بلد: {str(exc)[:80]}"}
+
+
 async def collect_google_serp(
     client: httpx.AsyncClient,
     keywords: list[str],
     negatives: list[str],
     city: str,
     settings: dict[str, Any],
+    scan_depth: str = "standard",
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Collect from Google (Serper/CSE if configured, else DuckDuckGo HTML public fallback)."""
     leads: list[dict[str, Any]] = []
@@ -556,9 +750,11 @@ async def collect_google_serp(
         except Exception:
             pass
 
-    for kw in keywords[:3]:
+    kw_limit = 5 if scan_depth == "deep" else 4
+    res_limit = 15 if scan_depth == "deep" else 10
+    for kw in keywords[:kw_limit]:
         q = f"{kw} {city} تلفن OR شماره OR آدرس"
-        items, eng = await _web_search_items(client, q, settings, limit=10)
+        items, eng = await _web_search_items(client, q, settings, limit=res_limit)
         engine_used = engine_used or eng
         if eng == "blocked_or_captcha":
             blocked = True
@@ -609,10 +805,10 @@ async def collect_vertical_sites(
     """Query famous vertical authority sites & parse INDIVIDUAL listings from them."""
     leads: list[dict[str, Any]] = []
     blocked = False
-    for site in sites[:4]:
+    for site in sites[:6]:
         dom = site["domain"]
         sname = site["name"]
-        items, eng = await _web_search_items(client, f"site:{dom} {query} {city}", settings, limit=6)
+        items, eng = await _web_search_items(client, f"site:{dom} {query} {city}", settings, limit=8)
         if eng == "blocked_or_captcha":
             blocked = True
             break
@@ -658,8 +854,8 @@ async def collect_directories(
     """Open general Iranian directory pages (avval.ir, behtarino.com, rasmio.com...) and extract INDIVIDUAL businesses."""
     leads: list[dict[str, Any]] = []
     blocked = False
-    for d in GENERAL_DIRECTORIES[:4]:
-        items, eng = await _web_search_items(client, f"site:{d['domain']} {query} {city}", settings, limit=5)
+    for d in GENERAL_DIRECTORIES[:6]:
+        items, eng = await _web_search_items(client, f"site:{d['domain']} {query} {city}", settings, limit=6)
         if eng == "blocked_or_captcha":
             blocked = True
             break
@@ -781,16 +977,188 @@ async def collect_classifieds(
     return leads, {"status": "done", "count": len(leads), "note": note}
 
 
+ONLINE_SHOP_SITES = (
+    ("torob.com", "ترب"),
+    ("emalls.ir", "ایمالز"),
+    ("basalam.com", "باسلام"),
+)
+
+B2B_HIRING_SITES = (
+    ("rasmio.com", "رسمیو"),
+    ("jobinja.ir", "جابینجا"),
+    ("jobvision.ir", "جاب‌ویژن"),
+    ("linkedin.com", "لینکدین"),
+)
+
+
+async def collect_online_shops(
+    client: httpx.AsyncClient,
+    query: str,
+    city: str,
+    negatives: list[str],
+    settings: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Discover online shops & sellers from Torob, Emalls, and Basalam."""
+    leads: list[dict[str, Any]] = []
+    blocked = False
+    for dom, sname in ONLINE_SHOP_SITES:
+        items, eng = await _web_search_items(client, f"site:{dom} {query} {city}", settings, limit=8)
+        if eng == "blocked_or_captcha":
+            blocked = True
+            break
+        for it in items:
+            if _is_negative_result(it.get("title", ""), it.get("snippet", ""), negatives):
+                continue
+            title = re.split(r"\s[-|–—]\s", it.get("title", ""))[0].strip()
+            if not title:
+                continue
+            lead = _make_lead(
+                name=title,
+                city=city,
+                source_id="online_shops",
+                source_label=sname,
+                url=it.get("url", ""),
+                category=query,
+                description=it.get("snippet", ""),
+            )
+            lead["signals"] = ["online_shop"]
+            leads.append(lead)
+        await asyncio.sleep(0.25)
+
+    if blocked and not leads:
+        from .ai_helper import ai_targeted_source_search
+
+        ai_leads = await ai_targeted_source_search(
+            query=query,
+            city=city,
+            domains=[d for d, _ in ONLINE_SHOP_SITES],
+            source_id="online_shops",
+            source_label="فروشگاه‌های آنلاین (AI)",
+            settings=settings,
+            limit=12,
+        )
+        for al in ai_leads:
+            al["signals"] = list(dict.fromkeys([*(al.get("signals") or []), "online_shop"]))
+        if ai_leads:
+            return ai_leads, {"status": "done", "count": len(ai_leads), "note": "ترب، ایمالز و باسلام (AI)"}
+        return [], {"status": "limited", "count": 0, "note": "جستجو در فروشگاه‌های آنلاین موقتاً محدود شد."}
+
+    return leads, {"status": "done", "count": len(leads), "note": "کشف آنلاین‌شاپ‌ها از ترب، ایمالز و باسلام"}
+
+
+async def collect_b2b_hiring(
+    client: httpx.AsyncClient,
+    query: str,
+    city: str,
+    negatives: list[str],
+    settings: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Discover B2B companies & actively hiring (growing) firms from Rasmio, Jobinja, JobVision, and LinkedIn."""
+    leads: list[dict[str, Any]] = []
+    blocked = False
+    for dom, sname in B2B_HIRING_SITES:
+        # Don't filter out hiring keywords when explicitly searching job boards!
+        eff_neg = [n for n in negatives if n not in ("استخدام", "شغل", "همکاری")] if dom in ("jobinja.ir", "jobvision.ir") else negatives
+        items, eng = await _web_search_items(client, f"site:{dom} {query} {city}", settings, limit=8)
+        if eng == "blocked_or_captcha":
+            blocked = True
+            break
+        for it in items:
+            if _is_negative_result(it.get("title", ""), it.get("snippet", ""), eff_neg):
+                continue
+            title = re.split(r"\s[-|–—]\s", it.get("title", ""))[0].strip()
+            if not title:
+                continue
+            lead = _make_lead(
+                name=title,
+                city=city,
+                source_id="b2b_hiring",
+                source_label=sname,
+                url=it.get("url", ""),
+                category=query,
+                description=it.get("snippet", ""),
+            )
+            if dom in ("jobinja.ir", "jobvision.ir"):
+                lead["signals"] = ["hiring_growth"]
+            leads.append(lead)
+        await asyncio.sleep(0.25)
+
+    if blocked and not leads:
+        from .ai_helper import ai_targeted_source_search
+
+        ai_leads = await ai_targeted_source_search(
+            query=query,
+            city=city,
+            domains=[d for d, _ in B2B_HIRING_SITES],
+            source_id="b2b_hiring",
+            source_label="شرکت‌های B2B (AI)",
+            settings=settings,
+            limit=12,
+        )
+        if ai_leads:
+            return ai_leads, {"status": "done", "count": len(ai_leads), "note": "رسمیو، جابینجا، جاب‌ویژن و لینکدین (AI)"}
+        return [], {"status": "limited", "count": 0, "note": "جستجوی B2B/استخدام موقتاً محدود شد."}
+
+    return leads, {"status": "done", "count": len(leads), "note": "شرکت‌های B2B و در حال رشد (رسمیو، جابینجا، جاب‌ویژن، لینکدین)"}
+
+
+def _detect_site_signals(html_lower: str, headers_lower: dict[str, str]) -> list[str]:
+    """Detect Enamad, Iranian payment gateways, and CMS/framework tech stack from HTML & headers."""
+    sigs: list[str] = []
+    # Enamad trust seal
+    if "enamad.ir" in html_lower or "اینماد" in html_lower or "نماد اعتماد الکترونیک" in html_lower:
+        sigs.append("has_enamad")
+    # Iranian payment gateways
+    if any(
+        gw in html_lower
+        for gw in (
+            "zarinpal",
+            "زرین‌پال",
+            "زرین پال",
+            "shaparak",
+            "شاپرک",
+            "idpay",
+            "zibal",
+            "vandar",
+            "nextpay",
+            "behpardakht",
+            "saman",
+            "pay.ir",
+            "snapppay",
+            "torobpay",
+        )
+    ):
+        sigs.append("has_payment")
+    # CMS / Frontend tech detection
+    if "wp-content" in html_lower or "wp-includes" in html_lower:
+        sigs.append("tech:WordPress")
+    if "woocommerce" in html_lower:
+        sigs.append("tech:WooCommerce")
+    if "__next_data__" in html_lower or "/_next/" in html_lower:
+        sigs.append("tech:Next.js")
+    elif "data-reactroot" in html_lower or "__react" in html_lower:
+        sigs.append("tech:React")
+    if "cdn.shopify.com" in html_lower:
+        sigs.append("tech:Shopify")
+    if "laravel" in headers_lower.get("set-cookie", "") or "csrf-token" in html_lower:
+        sigs.append("tech:Laravel")
+    if "csrftoken" in headers_lower.get("set-cookie", "") or "django" in headers_lower.get("x-powered-by", ""):
+        sigs.append("tech:Django")
+    return sigs
+
+
 async def enrich_leads_deep(
     client: httpx.AsyncClient,
     leads: list[dict[str, Any]],
     city: str,
     settings: dict[str, Any],
+    scan_depth: str = "standard",
 ) -> None:
-    """Concurrently fetch top lead websites / listing pages to extract missing contacts & check liveness."""
+    """Concurrently fetch top lead websites / listing pages to extract missing contacts, liveness & buying signals."""
     if not settings.get("enable_deep_page_fetch", True):
         return
-    limit = int(settings.get("deep_fetch_limit", 20))
+    base_limit = max(int(settings.get("deep_fetch_limit", 20)), 35)
+    limit = max(base_limit, 60) if scan_depth == "deep" else base_limit
     sem = asyncio.Semaphore(int(settings.get("max_concurrency", 4)))
 
     # Prefer leads that have a website or source_url and are missing mobile/email
@@ -808,7 +1176,7 @@ async def enrich_leads_deep(
             return
         # Skip heavy anti-bot hosts during automated enrichment
         dom = clean_domain(target_url)
-        if any(dom.endswith(h) for h in ("instagram.com", "openstreetmap.org", "neshan.org", "google.com")):
+        if any(dom.endswith(h) for h in ("instagram.com", "openstreetmap.org", "neshan.org", "balad.ir", "google.com")):
             return
 
         headers = dict(COMMON_HEADERS)
@@ -835,8 +1203,29 @@ async def enrich_leads_deep(
                     lead["website_alive"] = 200 <= r.status_code < 400
                     final_url = str(r.url)
                     has_ssl = final_url.startswith("https://")
+                    existing_sigs = list(lead.get("signals") or [])
+                    if not has_ssl and "ssl_missing" not in existing_sigs:
+                        existing_sigs.append("ssl_missing")
+                    if elapsed_ms >= 2500 and "slow_site" not in existing_sigs:
+                        existing_sigs.append("slow_site")
+                    if r.status_code == 200 and "text/html" in r.headers.get("content-type", ""):
+                        low_headers = {k.lower(): v.lower() for k, v in r.headers.items()}
+                        detected = _detect_site_signals(r.text[:250_000].lower(), low_headers)
+                        for ds in detected:
+                            if ds not in existing_sigs:
+                                existing_sigs.append(ds)
+                    lead["signals"] = existing_sigs
                     ssl_tag = "HTTPS" if has_ssl else "بدون HTTPS"
-                    health_note = f"وضعیت سایت: {ssl_tag} • {elapsed_ms}ms"
+                    extras = []
+                    if "has_enamad" in existing_sigs:
+                        extras.append("اینماد")
+                    if "has_payment" in existing_sigs:
+                        extras.append("درگاه")
+                    techs = [s[5:] for s in existing_sigs if s.startswith("tech:")]
+                    if techs:
+                        extras.append(techs[0])
+                    extra_str = f" • {' / '.join(extras)}" if extras else ""
+                    health_note = f"وضعیت سایت: {ssl_tag} • {elapsed_ms}ms{extra_str}"
                     existing_desc = (lead.get("description") or "").strip()
                     if "وضعیت سایت:" not in existing_desc:
                         lead["description"] = (f"{existing_desc} | {health_note}" if existing_desc else health_note)[:380]

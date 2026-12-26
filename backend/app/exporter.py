@@ -17,6 +17,28 @@ STATUS_LABELS_FA = {
     "irrelevant": "نامربوط",
 }
 
+SIGNAL_LABELS_FA = {
+    "no_site_has_mobile": "بدون سایت + موبایل",
+    "no_site_has_ig": "بدون سایت + اینستاگرام",
+    "ssl_missing": "بدون SSL",
+    "slow_site": "سایت کند",
+    "has_enamad": "دارای اینماد",
+    "has_payment": "درگاه پرداخت",
+    "hiring_growth": "در حال استخدام (رشد)",
+    "online_shop": "فروشگاه آنلاین",
+    "multi_source_verified": "تأیید چندمنبعی",
+}
+
+
+def _format_signals_fa(signals: list[str]) -> list[str]:
+    out: list[str] = []
+    for s in signals:
+        if s.startswith("tech:"):
+            out.append(f"فناوری: {s[5:]}")
+        else:
+            out.append(SIGNAL_LABELS_FA.get(s, s))
+    return out
+
 
 def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes:
     wb = Workbook()
@@ -42,6 +64,9 @@ def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes
     without_site = sum(1 for l in leads if not l.get("website"))
     with_ig = sum(1 for l in leads if l.get("instagram"))
     high_score = sum(1 for l in leads if int(l.get("score", 0)) >= 60)
+    with_enamad = sum(1 for l in leads if "has_enamad" in (l.get("signals") or []))
+    ssl_or_slow = sum(1 for l in leads if any(s in (l.get("signals") or []) for s in ("ssl_missing", "slow_site")))
+    hiring_count = sum(1 for l in leads if "hiring_growth" in (l.get("signals") or []))
 
     stats = [
         ("حوزه شغلی", job.get("query", "")),
@@ -52,6 +77,9 @@ def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes
         ("دارای تلفن ثابت", with_landline),
         ("دارای اینستاگرام", with_ig),
         ("بدون وب‌سایت (فرصت فروش طراحی سایت)", without_site),
+        ("سایت بدون SSL یا کند", ssl_or_slow),
+        ("دارای اینماد", with_enamad),
+        ("در حال استخدام / در حال رشد (B2B)", hiring_count),
         ("لیدهای امتیاز بالا (۶۰ به بالا)", high_score),
         ("لیدهای جدید نسبت به جستجوی قبلی", job.get("new_since_last", 0)),
     ]
@@ -81,6 +109,7 @@ def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes
         "ایتا/روبیکا/بله",
         "ایمیل",
         "منابع",
+        "سیگنال‌های فروش و تکنولوژی",
         "نیاز به ورود در مرورگر",
         "لینک منبع",
         "یادداشت",
@@ -112,6 +141,7 @@ def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes
                 ir_socials,
                 " , ".join(l.get("emails") or []),
                 " , ".join(l.get("sources") or []),
+                " | ".join(_format_signals_fa(l.get("signals") or [])),
                 "بله" if l.get("needs_login_for_contact") else "خیر",
                 first_url,
                 l.get("notes", ""),
@@ -120,7 +150,7 @@ def build_excel_bytes(job: dict[str, Any], leads: list[dict[str, Any]]) -> bytes
 
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(2, len(leads) + 1)}"
-    widths = [28, 8, 16, 22, 20, 14, 34, 24, 24, 20, 22, 24, 22, 16, 30, 24]
+    widths = [28, 8, 16, 22, 20, 14, 34, 24, 24, 20, 22, 24, 22, 32, 16, 30, 24]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
