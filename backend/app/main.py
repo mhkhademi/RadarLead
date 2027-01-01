@@ -11,11 +11,21 @@ from typing import Any
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .ai_helper import generate_outreach_message
+from .auth import (
+    PUBLIC_PATHS,
+    clear_session_cookie,
+    is_auth_enabled,
+    is_request_authenticated,
+    render_login_page,
+    set_session_cookie,
+    unauthorized_response,
+    verify_password,
+)
 from .database import (
     add_custom_vertical_source,
     bulk_update_lead_status,
@@ -129,6 +139,10 @@ async def security_headers_and_rate_limit(request: Request, call_next):
     path = request.url.path
     method = request.method
 
+    # Server-side password gate: blocks ALL pages, assets, and /api/* unless authenticated
+    if is_auth_enabled() and path not in PUBLIC_PATHS and not is_request_authenticated(request):
+        return unauthorized_response(request)
+
     # Lightweight sliding-window rate limiting on heavy/sensitive endpoints
     if method == "POST":
         if path == "/api/jobs" or path.endswith("/rescan"):
@@ -216,6 +230,46 @@ class CreateScheduleRequest(BaseModel):
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"ok": True, "service": "radar-lead"}
+
+
+@app.get("/login")
+def login_page(request: Request):
+    if not is_auth_enabled() or is_request_authenticated(request):
+        return RedirectResponse(url="/", status_code=303)
+    return render_login_page()
+
+
+@app.post("/api/auth/login")
+async def api_login(request: Request):
+    from urllib.parse import parse_qs
+
+    client_ip = request.client.host if request.client else "local"
+    if not rate_limiter.allow(f"login:{client_ip}", max_requests=5, window_sec=60.0):
+        return render_login_page("تعداد تلاش‌ها زیاد است؛ یک دقیقه صبر کنید.")
+    if not is_auth_enabled():
+        return RedirectResponse(url="/", status_code=303)
+    raw = (await request.body()).decode("utf-8", errors="ignore")
+    password = ""
+    if "application/json" in (request.headers.get("content-type") or ""):
+        try:
+            password = str(json.loads(raw).get("password") or "")
+        except Exception:
+            password = ""
+    else:
+        parsed = parse_qs(raw, keep_blank_values=True)
+        password = (parsed.get("password") or [""])[0]
+    if not verify_password(password):
+        return render_login_page("رمز عبور اشتباه است.")
+    resp = RedirectResponse(url="/", status_code=303)
+    set_session_cookie(resp, request)
+    return resp
+
+
+@app.post("/api/auth/logout")
+def api_logout():
+    resp = RedirectResponse(url="/login", status_code=303)
+    clear_session_cookie(resp)
+    return resp
 
 
 @app.get("/api/db/health")

@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.auth import create_session_token, is_valid_session_token, verify_password
 from app.dedup import compute_score, deduplicate_and_score
 from app.extractor import extract_contacts
 from app.importer import import_leads_from_file
@@ -116,6 +117,29 @@ class TestImporter(unittest.TestCase):
         )
         self.assertEqual(raw_n, 2)
         self.assertEqual(len(merged), 1)
+
+
+class TestAuthGate(unittest.TestCase):
+    def test_password_and_signed_cookie(self):
+        import os
+
+        old = os.environ.get("APP_PASSWORD")
+        try:
+            os.environ["APP_PASSWORD"] = "s3cr3t-pass!"
+            self.assertTrue(verify_password("s3cr3t-pass!"))
+            self.assertFalse(verify_password("wrong"))
+            token = create_session_token()
+            self.assertTrue(is_valid_session_token(token))
+            self.assertFalse(is_valid_session_token(token + "x"))
+            self.assertFalse(is_valid_session_token("9999999999.bad"))
+            # Changing password invalidates existing tokens
+            os.environ["APP_PASSWORD"] = "rotated-pass!"
+            self.assertFalse(is_valid_session_token(token))
+        finally:
+            if old is None:
+                os.environ.pop("APP_PASSWORD", None)
+            else:
+                os.environ["APP_PASSWORD"] = old
 
 
 if __name__ == "__main__":

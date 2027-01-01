@@ -12,9 +12,12 @@ DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "radar_lead.db"
 ENV_PATH = BASE_DIR / ".env"
+ROOT_ENV_PATH = BASE_DIR.parents[1] / ".env"
 
+if ROOT_ENV_PATH.exists():
+    load_dotenv(ROOT_ENV_PATH)
 if ENV_PATH.exists():
-    load_dotenv(ENV_PATH)
+    load_dotenv(ENV_PATH, override=True)
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "llm_provider": os.getenv("LLM_PROVIDER", "gemini"),  # gemini | openai | openai_compatible | none
