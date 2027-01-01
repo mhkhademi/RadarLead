@@ -110,6 +110,9 @@ def render_login_page(error: str = "") -> HTMLResponse:
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ورود | رادار لید</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/mahdimashayekhi-dev/IRANSansX-Font@main/IRANSansX.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <style>
     * {{ box-sizing: border-box; }}
     body {{
@@ -118,7 +121,7 @@ def render_login_page(error: str = "") -> HTMLResponse:
       display: flex;
       align-items: center;
       justify-content: center;
-      font-family: Vazirmatn, Tahoma, system-ui, sans-serif;
+      font-family: "IRANSansX", "Vazirmatn", Tahoma, system-ui, sans-serif;
       background: radial-gradient(circle at top right, #1e1b4b, #020617 65%);
       color: #f8fafc;
       padding: 16px;
@@ -126,7 +129,7 @@ def render_login_page(error: str = "") -> HTMLResponse:
     .card {{
       width: 100%;
       max-width: 390px;
-      background: rgba(15, 23, 42, 0.82);
+      background: rgba(15, 23, 42, 0.84);
       border: 1px solid rgba(99, 102, 241, 0.35);
       border-radius: 24px;
       padding: 32px 28px;
@@ -144,38 +147,61 @@ def render_login_page(error: str = "") -> HTMLResponse:
       border-radius: 999px;
       margin-bottom: 14px;
     }}
-    h1 {{ margin: 0 0 8px; font-size: 22px; }}
+    h1 {{ margin: 0 0 8px; font-size: 22px; font-weight: 800; }}
     p {{ margin: 0 0 22px; font-size: 13px; color: #94a3b8; line-height: 1.7; }}
-    label {{ display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 6px; }}
-    input[type="password"] {{
+    label {{ display: block; font-size: 12px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }}
+    .pw-wrap {{
+      position: relative;
+      margin-bottom: 16px;
+    }}
+    input[type="password"], input[type="text"] {{
       width: 100%;
-      padding: 12px 14px;
+      padding: 12px 14px 12px 44px;
       border-radius: 12px;
       border: 1px solid #334155;
       background: #020617;
       color: #fff;
+      font-family: inherit;
       font-size: 14px;
       outline: none;
-      margin-bottom: 14px;
       direction: ltr;
       text-align: left;
     }}
-    input[type="password"]:focus {{
+    input[type="password"]:focus, input[type="text"]:focus {{
       border-color: #6366f1;
       box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
     }}
-    button {{
+    .eye-btn {{
+      position: absolute;
+      left: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 0;
+      border-radius: 8px;
+      color: #94a3b8;
+      cursor: pointer;
+    }}
+    .eye-btn:hover {{ color: #e2e8f0; background: rgba(148, 163, 184, 0.12); }}
+    .submit-btn {{
       width: 100%;
       padding: 12px;
       border: 0;
       border-radius: 12px;
       background: linear-gradient(270deg, #4f46e5, #7c3aed);
       color: #fff;
+      font-family: inherit;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
     }}
-    button:hover {{ filter: brightness(1.08); }}
+    .submit-btn:hover {{ filter: brightness(1.08); }}
     .err {{
       background: rgba(244, 63, 94, 0.14);
       border: 1px solid rgba(244, 63, 94, 0.4);
@@ -194,9 +220,36 @@ def render_login_page(error: str = "") -> HTMLResponse:
     <p>این سامانه محافظت شده است. برای دسترسی، رمز عبور را وارد کنید.</p>
     {error_html}
     <label for="password">رمز عبور</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus placeholder="••••••••" />
-    <button type="submit">ورود</button>
+    <div class="pw-wrap">
+      <input id="password" name="password" type="password" autocomplete="current-password" required autofocus placeholder="••••••••" />
+      <button type="button" class="eye-btn" id="togglePw" aria-label="نمایش یا مخفی کردن رمز عبور">
+        <svg id="eyeOpen" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+        <svg id="eyeOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+          <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/>
+          <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/>
+          <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/>
+          <path d="m2 2 20 20"/>
+        </svg>
+      </button>
+    </div>
+    <button class="submit-btn" type="submit">ورود</button>
   </form>
+  <script>
+    const pw = document.getElementById('password');
+    const btn = document.getElementById('togglePw');
+    const eyeOpen = document.getElementById('eyeOpen');
+    const eyeOff = document.getElementById('eyeOff');
+    btn.addEventListener('click', () => {{
+      const show = pw.type === 'password';
+      pw.type = show ? 'text' : 'password';
+      eyeOpen.style.display = show ? 'none' : 'block';
+      eyeOff.style.display = show ? 'block' : 'none';
+      pw.focus();
+    }});
+  </script>
 </body>
 </html>"""
     return HTMLResponse(content=html, status_code=401 if error else 200)
