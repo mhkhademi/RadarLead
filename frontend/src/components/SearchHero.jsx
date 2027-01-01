@@ -147,7 +147,7 @@ export default function SearchHero({
         </div>
 
         <div className="lg:col-span-4 flex flex-col items-center justify-center">
-          <RadarPulse active={Boolean(isScanning)} count={leadsCount} />
+          <RadarPulse active={Boolean(isScanning)} count={leadsCount} sourcesCount={selectedSourcesCount} />
         </div>
       </div>
     </section>

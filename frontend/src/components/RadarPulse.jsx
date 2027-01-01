@@ -9,7 +9,7 @@ const BLIPS = [
   { cx: 142, cy: 72, color: '#f59e0b', delay: '1.9s', label: 'دایرکتوری' },
 ]
 
-export default function RadarPulse({ active = false, count = 0 }) {
+export default function RadarPulse({ active = false, count = 0, sourcesCount = 11 }) {
   return (
     <div className="relative flex items-center justify-center w-[240px] h-[240px] mx-auto select-none">
       {/* Outer soft glow */}
@@ -74,7 +74,7 @@ export default function RadarPulse({ active = false, count = 0 }) {
       {/* Center metric */}
       <div className="absolute bottom-2 inset-x-0 flex justify-center">
         <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 shadow-lg backdrop-blur">
-          {active ? 'در حال اسکن زنده...' : count > 0 ? `${count.toLocaleString('fa-IR')} لید کشف‌شده` : '۸ منبع آماده اسکن'}
+          {active ? 'در حال اسکن زنده...' : count > 0 ? `${count.toLocaleString('fa-IR')} لید کشف‌شده` : `${Number(sourcesCount || 0).toLocaleString('fa-IR')} منبع آماده اسکن`}
         </span>
       </div>
     </div>
