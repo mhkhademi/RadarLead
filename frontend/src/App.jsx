@@ -45,6 +45,7 @@ import {
   Utensils,
   Car,
   Home,
+  LogOut,
 } from 'lucide-react'
 import {
   apiDelete,
@@ -142,6 +143,7 @@ export default function App() {
   const [signalFilter, setSignalFilter] = useState('all')
   const [crmCount, setCrmCount] = useState(0)
   const [crmRefresh, setCrmRefresh] = useState(0)
+  const [authEnabled, setAuthEnabled] = useState(false)
 
   // Import & Diff Inspector modals
   const [showImport, setShowImport] = useState(false)
@@ -185,6 +187,9 @@ export default function App() {
 
   useEffect(() => {
     loadJobs()
+    apiGet('/meta')
+      .then((m) => setAuthEnabled(Boolean(m?.auth_enabled)))
+      .catch(() => {})
     return () => {
       if (esRef.current) esRef.current.close()
     }
@@ -590,13 +595,26 @@ export default function App() {
             </button>
           </nav>
 
-          <button
-            onClick={() => setDark((d) => !d)}
-            className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 hover:border-indigo-500/50 transition"
-            title="تغییر تم"
-          >
-            {dark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setDark((d) => !d)}
+              className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 hover:border-indigo-500/50 transition"
+              title="تغییر تم"
+            >
+              {dark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
+            </button>
+            {authEnabled && (
+              <form method="post" action="/api/auth/logout">
+                <button
+                  type="submit"
+                  className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 hover:border-rose-500/50 hover:text-rose-400 text-slate-500 dark:text-slate-400 transition"
+                  title="خروج از سامانه"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </header>
 

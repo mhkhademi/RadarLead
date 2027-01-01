@@ -333,6 +333,7 @@ def meta() -> dict[str, Any]:
         "vertical_registry": VERTICAL_REGISTRY,
         "general_directories": GENERAL_DIRECTORIES,
         "custom_vertical_sources": list_custom_vertical_sources(),
+        "auth_enabled": is_auth_enabled(),
     }
 
 
